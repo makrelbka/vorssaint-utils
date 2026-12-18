@@ -1209,9 +1209,12 @@ final class NotchService: ObservableObject {
         syncGestures()
         NotchTimerService.shared.syncWithPreferences()
         NotchAccessoryService.shared.syncWithPreferences()
+        let showsOrangePi = modules.contains(.widget("orangePi"))
+            && UserDefaults.standard.bool(forKey: DefaultsKey.notchOrangePiActivity)
         let signature = NotchEvent.allCases.map { String(NotchSupport.routes($0)) }.joined()
             + NotchSupport.idleContent().rawValue + String(NotchSupport.watchesMusicActivity())
             + String(NotchKeepAwakeSupport.showsActivity())
+            + String(showsOrangePi)
             + modules.map(\.rawValue).joined(separator: ",")
             + String(AppFeature.fanControl.isAvailable)
             + String(NotchSupport.routesShelf()) + String(NotchSupport.revealsShelfDrag())
@@ -1219,7 +1222,7 @@ final class NotchService: ObservableObject {
             + String(NotchMascotSupport.isEnabled())
         if signature != settingsSignature {
             settingsSignature = signature
-            bindEvents()
+            bindEvents(showsOrangePi: showsOrangePi)
             if AppFeature.shelf.isAvailable { ShelfService.shared.syncWithPreferences() }
         }
         if !NotchSupport.routes(.capture), captureContent != nil {
@@ -4127,9 +4130,9 @@ final class NotchService: ObservableObject {
         appDelegate()?.showUpdatePreview()
     }
 
-    private func bindEvents() {
+    private func bindEvents(showsOrangePi: Bool) {
         subscriptions.removeAll()
-        if modules.contains(.widget("orangePi")) {
+        if showsOrangePi {
             NotchOrangePiReading.observe { [weak self] reading in
                 guard let self, !self.suspended, self.orangePiReading != reading else { return }
                 let changedVisibility = (self.orangePiReading == nil) != (reading == nil)

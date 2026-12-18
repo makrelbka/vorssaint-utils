@@ -18,7 +18,11 @@ without losing its place. Open a visible page from **Explore** or pin it with
 Two pages ship with the fork. **Orange Pi** embeds the existing local dashboard
 (`http://127.0.0.1:18741/`). Its collapsed CPU and temperature strip reads recent
 samples from `~/Library/Application Support/OrangePiMonitor/history.sqlite3`
-read-only. **VPN** displays the collector's VPN status, country and one hour
+read-only. To hide or restore the strip without disabling the graphs, select
+**Settings → Dynamic Island → Content → Orange Pi** and toggle
+**Show CPU and temperature in the closed island**.
+
+**VPN** displays the collector's VPN status, country and one hour
 of latency. It does not change connections. Keep the collector running; the
 separate menu app is not needed.
 
