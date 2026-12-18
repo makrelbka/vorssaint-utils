@@ -292,22 +292,14 @@ enum SettingsBackupSupport {
         return result
     }
 
-    /// An optional settings file the app reads at launch (issue #497): `$XDG_CONFIG_HOME/vorssaint/settings.plist`, or
-    /// `~/.config` in its place when the variable is unset, empty or relative,
-    /// as the XDG spec asks. The Developer build reads its own folder.
-    static func configFileURL(environment: [String: String],
-                              home: URL,
-                              isDeveloperBuild: Bool) -> URL {
+    /// Pi Island never overlays the original app's settings at launch.
+    static func configFileURL(environment: [String: String], home: URL) -> URL {
         var base = home.appendingPathComponent(".config", isDirectory: true)
         if let xdg = environment["XDG_CONFIG_HOME"], xdg.hasPrefix("/") {
             base = URL(fileURLWithPath: xdg, isDirectory: true)
         }
-        var folder = "vorssaint"
-        if isDeveloperBuild {
-            folder += "-dev"
-        }
         return base
-            .appendingPathComponent(folder, isDirectory: true)
+            .appendingPathComponent("piisland", isDirectory: true)
             .appendingPathComponent("settings.plist")
     }
 

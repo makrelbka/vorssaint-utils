@@ -95,10 +95,6 @@ struct UpdateShowcaseIntroView: View {
         .frame(width: 680, height: 600)
         .background(Color(nsColor: .windowBackgroundColor))
         .onAppear { mediaLoader.load() }
-        .onDisappear {
-            mediaLoader.cancel()
-            mediaLoader.cleanupCache()
-        }
     }
 
     private var showcaseStep: some View {

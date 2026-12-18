@@ -95,6 +95,7 @@ enum NotchMusicVisibilityTests {
         var downloadName: String?
         var hasAgentActivity = false
         var hasKeepAwakeActivity = false
+        var hasOrangePiActivity = false
         var awaitsTrackNotice = false
         var timerStripWing: CGFloat = 44
         func timerStripWing(for companion: NotchCompactActivity?, in geometry: NotchGeometry) -> CGFloat { timerStripWing }
@@ -427,6 +428,17 @@ enum NotchMusicVisibilityTests {
         suite.expect(service.compactGeometry(for: .calendar, companion: .music).compactActivityWingWidth == 66
                      && service.compactGeometry(for: .calendar).compactActivityWingWidth == 72,
                      "an event beside music takes the wings its pair needs, and alone keeps room for its title")
+
+        service.hasOrangePiActivity = true
+        suite.expect(service.compactActivity == .keepAwake, "board readings do not displace a Keep Awake session")
+        service.activitySelection.select(.orangePi, available: service.compactActivities)
+        service.hasKeepAwakeActivity = false
+        service.activitySelection.reconcile(available: service.compactActivities)
+        service.geometry.compactSideRoom = 0
+        suite.expect(service.compactActivity == .orangePi && service.compactActivityGeometry.compactActivityUsesFooter,
+                     "when menus crowd the camera the readings move below it")
+        service.hasTimerActivity = true
+        suite.expect(service.compactActivity == .timer, "a later timer interrupts continuous board monitoring")
 
         // The music strip naming its song reaches further on its cover's side
         // only, and the camera keeps the gap between its sides.

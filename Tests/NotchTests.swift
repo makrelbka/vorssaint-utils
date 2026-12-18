@@ -2119,13 +2119,13 @@ enum NotchTests {
         let initialLayout = NotchQuickAccessConfiguration.current(in: defaults)
         suite.expect(initialLayout.buttons.filter { $0.side == .left }.compactMap(\.action) == [.explore, .module(.timer)]
                && initialLayout.buttons.filter { $0.side == .right }.compactMap(\.action) == [.settings, .module(.mixer)]
-               && initialLayout.buttons.filter { $0.side == .bottom }.compactMap(\.action) == [.module(.music)],
-               "a fresh layout places Explore and Timer left, Settings and Mixer right, and music below")
+               && initialLayout.buttons.filter { $0.side == .bottom }.compactMap(\.action) == [.module(.music), .module(.orangePi)],
+               "the dashboard opens alongside music without replacing side actions")
         suite.expect(initialLayout == NotchQuickAccessConfiguration.current(in: defaults),
                "default buttons keep stable identities across preference refreshes")
         defaults.set(false, forKey: AppFeature.mixer.availabilityKey)
         defaults.set(false, forKey: AppFeature.notchTimer.availabilityKey)
-        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore, .settings, .module(.music)]
+        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore, .settings, .module(.music), .module(.orangePi)]
                && !NotchQuickAction.module(.mixer).isAvailable(in: defaults)
                && !NotchQuickAction.control(.mixer).isAvailable(in: defaults),
                "uninstalled utilities leave no default buttons or available mixer actions")
@@ -2136,7 +2136,7 @@ enum NotchTests {
         suite.expect(NotchQuickAccessConfiguration.current(in: defaults) == initialLayout,
                "reinstalled utilities return to their original positions")
         defaults.set("music", forKey: DefaultsKey.notchHiddenModules)
-        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore, .module(.timer), .settings, .module(.mixer)],
+        suite.expect(NotchQuickAccessConfiguration.current(in: defaults).actions == [.explore, .module(.timer), .settings, .module(.mixer), .module(.orangePi)],
                "a section switched off takes its button out of the island")
         var held = NotchQuickAccessConfiguration(side: .left, actions: [.explore, .module(.music), .settings])
         let incoming = NotchQuickButton(action: .control(.panel), side: .right)
@@ -2528,7 +2528,7 @@ enum NotchTests {
         suite.expect(!NotchSupport.routes(.clipboard, in: defaults), "hidden module cannot leak an activity")
         defaults.set("system,music,music,unknown", forKey: DefaultsKey.notchModuleOrder)
         defaults.set(true, forKey: DefaultsKey.notchAgentsEnabled)
-        suite.expect(NotchSupport.modules(in: defaults) == [.system, .music, .controls, .mixer, .captures, .files, .tools, .calendar, .notifications, .timer, .camera, .downloads, .scratchpad, .agents, .watch],
+        suite.expect(NotchSupport.modules(in: defaults) == [.system, .music, .controls, .mixer, .captures, .files, .tools, .calendar, .notifications, .timer, .camera, .downloads, .scratchpad, .agents, .watch, .orangePi],
                "module order ignores unknown ids and duplicates, preserving newly added modules")
         suite.expect(NotchSupport.routesShelf(in: defaults) && NotchSupport.revealsShelfDrag(in: defaults),
                "the enabled notch replaces the file destination and reveals active drags")
@@ -2646,7 +2646,7 @@ enum NotchTests {
             }
         }
         for side in NotchQuickAccessSide.allCases {
-            for count in 1...3 {
+            for count in 1...side.capacity {
                 for height: CGFloat in [120, 190, 280, 400] {
                     let body = CGRect(x: 72, y: 0, width: 440, height: height)
                     let configuration = NotchQuickAccessConfiguration(buttons:
@@ -2657,6 +2657,9 @@ enum NotchTests {
                     if side == .bottom {
                         suite.expect((first.x + last.x) / 2 == body.midX && first.y == body.maxY + 34,
                                      "bottom actions stay centered beneath the island")
+                        suite.expect(NotchQuickAccessLayout.hitTest(last, count: count, edge: values[0].edge, top: values[0].top, side: side)
+                                     && NotchQuickAccessLayout.hoverRect(count: count, edge: values[0].edge, top: values[0].top, side: side).contains(last),
+                                     "the last bottom action is both reachable and clickable")
                     } else {
                         suite.expect(first.y >= 34 && first.y <= 61 && last.y - first.y == CGFloat(count - 1) * 54,
                                      "side actions retain their size and spacing without crossing the top edge")
@@ -2697,7 +2700,7 @@ enum NotchTests {
                "moving a button preserves its identity and inserts it in the chosen order")
         let crowded = NotchQuickAccessConfiguration(buttons: (0..<12).map { _ in NotchQuickButton(action: .settings, side: .bottom) })
         defaults.set(crowded.encoded, forKey: DefaultsKey.notchQuickAccessLayout)
-        suite.expect(crowded.sanitized().buttons.count == 3 && NotchQuickAccessConfiguration.current(in: defaults).buttons.count == 3,
+        suite.expect(crowded.sanitized().buttons.count == 4 && NotchQuickAccessConfiguration.current(in: defaults).buttons.count == 4,
                "restored layouts cannot overfill an edge")
         var invalidButton = NotchQuickButton(action: .settings, side: .left, label: "  Name\nwith line  ")
         invalidButton.actionID = "unrecognized-action"
@@ -2779,8 +2782,12 @@ enum NotchTests {
             let geometry = NotchGeometry(screen: frames[0], safeAreaTop: 32, cameraWidth: 210, layout: layout)
             for module in NotchModule.allCases {
                 let content = geometry.contentSize(for: geometry.expandedSize(module: module)).height
-                suite.expect(content <= geometry.contentBudget && content > 0,
-                       "every page stays inside its preset's strip: \(layout) \(module)")
+                if module == .orangePi && layout != .custom {
+                    suite.expect(content >= geometry.pageBudget, "dashboard presets leave room for the history graphs")
+                } else {
+                    suite.expect(content <= geometry.contentBudget && content > 0,
+                                 "each strip respects the layout budget: \(layout) \(module)")
+                }
             }
             suite.expect(geometry.contentSize(for: geometry.expandedSize(module: .tools, panel: true)).height == geometry.pageBudget
                    && geometry.contentSize(for: geometry.expandedSize(module: .system, detail: true)).height == geometry.pageBudget

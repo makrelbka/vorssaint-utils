@@ -107,6 +107,7 @@ enum QuickTogglesSupport {
     /// ourselves mid-sweep would leave the remaining apps running with no way
     /// to finish the pass from here.
     static let vorssaintBundleIdentifiers = [
+        "local.piisland.utils",
         "com.vorssaint.utils",
         "com.vorssaint.utils.dev",
     ]

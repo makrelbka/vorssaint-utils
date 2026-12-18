@@ -1,11 +1,16 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/logo-dark.svg">
-    <img src="docs/assets/readme/logo.svg" width="220" alt="Vorssaint logo">
-  </picture>
-</p>
+# Pi Island
 
-<h1 align="center">Vorssaint</h1>
+Unofficial local fork of Vorssaint 3.4.4 with Orange Pi monitoring in Dynamic Island.
+Run `./build.sh --dev` on Apple Silicon to build `build/stage.noindex/Pi Island.app`
+without installing or launching it. The app uses `local.piisland.utils`, its own icon,
+and ad-hoc signing. It does not check for or install upstream releases. Rebuilds can
+require new macOS permission grants, and ad-hoc signing cannot authenticate the
+privileged fan-control helper.
+
+The original README follows for reference. Its downloads, Homebrew commands,
+uninstaller, signing instructions and support links are for **Vorssaint**, not Pi Island.
+
+## Upstream project: Vorssaint
 
 <p align="center">
   One menu bar icon doing the job of a dozen paid Mac apps.<br>

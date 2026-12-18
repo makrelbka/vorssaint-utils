@@ -178,6 +178,7 @@ final class NotchService: ObservableObject {
     /// Kept after closing, so the next Fan Control detail opens at its size.
     @Published private var fanDetailHeight: CGFloat?
     @Published private(set) var power = PowerReading()
+    @Published private(set) var orangePiReading: NotchOrangePiReading?
     @Published private var musicDetailVisible = false
 
     private var windowHost: NotchWindowHost?
@@ -557,6 +558,10 @@ final class NotchService: ObservableObject {
         NotchKeepAwakeSupport.showsActivity() && KeepAwakeManager.shared.isActive
     }
 
+    var hasOrangePiActivity: Bool {
+        !suspended && orangePiReading != nil && modules.contains(.orangePi)
+    }
+
     var compactActivity: NotchCompactActivity? {
         // A new song waiting for its notice is not drawn yet.
         activitySelection.current(available: awaitsTrackNotice ? compactActivities.filter { $0 != .music } : compactActivities)
@@ -565,7 +570,8 @@ final class NotchService: ObservableObject {
     var compactActivities: [NotchCompactActivity] {
         NotchSupport.compactActivities(timer: hasTimerActivity, watch: hasWatchActivity, downloads: hasDownloadActivity,
                                       agents: hasAgentActivity, calendar: hasCalendarActivity,
-                                      music: hasMusicActivity, keepAwake: hasKeepAwakeActivity)
+                                      music: hasMusicActivity, keepAwake: hasKeepAwakeActivity,
+                                      orangePi: hasOrangePiActivity)
     }
 
     var showsCompactActivityPicker: Bool {
@@ -691,6 +697,7 @@ final class NotchService: ObservableObject {
                                                     paired: companion != nil)
         // Its reading is a countdown like the timer's, so it takes the timer's wings.
         case .keepAwake: return geometry.compactTimerGeometry(showsDownloads: false, wing: keepAwakeStripWing(in: geometry))
+        case .orangePi: return geometry.compactOrangePiGeometry
         default: return geometry
         }
     }
@@ -1111,6 +1118,9 @@ final class NotchService: ObservableObject {
                 NotchKeepAwakeSupport.compactText(until: $0, now: Date(), locale: Locale(identifier: language.rawValue))
             }
             return layout.keepAwakeSurface(reading: reading, geometry: geometry)
+        case .orangePi:
+            return layout.surface(content: layout.orangePiWidth, maximum: NotchCapsuleLayout.Maximum.activity,
+                                  geometry: geometry)
         }
     }
 
@@ -1336,6 +1346,7 @@ final class NotchService: ObservableObject {
         heldMusic = nil
         awaitsTrackNotice = false
         subscriptions.removeAll()
+        orangePiReading = nil
         stopPower()
         NotchMusicService.shared.stop()
         NotchAudioLevelService.shared.stop()
@@ -4118,6 +4129,19 @@ final class NotchService: ObservableObject {
 
     private func bindEvents() {
         subscriptions.removeAll()
+        if modules.contains(.orangePi) {
+            NotchOrangePiReading.observe { [weak self] reading in
+                guard let self, !self.suspended, self.orangePiReading != reading else { return }
+                let changedVisibility = (self.orangePiReading == nil) != (reading == nil)
+                self.orangePiReading = reading
+                if changedVisibility {
+                    self.syncMenuSpaceMonitoring()
+                    self.refreshPresentation()
+                }
+            }.store(in: &subscriptions)
+        } else {
+            orangePiReading = nil
+        }
         if modules.contains(.timer) {
             NotchTimerService.shared.$session.removeDuplicates().receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in

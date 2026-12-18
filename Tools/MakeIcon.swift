@@ -1,15 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Vorssaint
 
-// Generates all icon assets:
-// - the app iconset and .icns from the exported Default rendition of the
-//   adaptive source (Resources/Brand/AppIcon-Default.png)
-// - the menu bar template glyph and BrandMark from the wordmark master
-//   (Resources/Brand/logo.png)
-// AppIcon-Default.png is a hand-exported twin of Resources/Brand/AppIcon.icon;
-// re-export it whenever the Icon Composer project changes. The build cannot read
-// .icon bundles directly: actool exists only inside full Xcode 26, and the
-// supported local floor is Command Line Tools alone.
+// Draw the Pi Island icon, menu bar template and in-app mark from one path.
 import AppKit
 
 // Current macOS misreads PNG payloads in the legacy small chunks. It downsamples
@@ -23,48 +15,6 @@ let iconSizes: [(name: String, px: Int, icnsType: String?)] = [
 ]
 
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "AppIcon.iconset"
-let scriptDir = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
-let projectDir = scriptDir.deletingLastPathComponent()
-let logoPath = projectDir.appendingPathComponent("Resources/Brand/logo.png").path
-
-guard let logo = NSImage(contentsOfFile: logoPath),
-      let logoTIFF = logo.tiffRepresentation,
-      let logoRep = NSBitmapImageRep(data: logoTIFF)
-else {
-    print("could not load \(logoPath)")
-    exit(1)
-}
-
-let appIconPath = projectDir.appendingPathComponent("Resources/Brand/AppIcon-Default.png").path
-guard let appIconMaster = NSImage(contentsOfFile: appIconPath) else {
-    print("could not load \(appIconPath)")
-    exit(1)
-}
-
-/// Bounding box of visible (non-transparent) pixels, so the mark can be
-/// centered optically regardless of padding in the source file.
-func contentBounds(of rep: NSBitmapImageRep) -> CGRect {
-    var minX = rep.pixelsWide, minY = rep.pixelsHigh, maxX = 0, maxY = 0
-    for y in 0..<rep.pixelsHigh {
-        for x in 0..<rep.pixelsWide {
-            if let color = rep.colorAt(x: x, y: y), color.alphaComponent > 0.05 {
-                minX = min(minX, x); maxX = max(maxX, x)
-                minY = min(minY, y); maxY = max(maxY, y)
-            }
-        }
-    }
-    guard maxX > minX, maxY > minY else {
-        return CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)
-    }
-    return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-}
-
-let bounds = contentBounds(of: logoRep)
-// NSImage draws bottom-up while colorAt() is top-down — flip Y for drawing.
-let sourceRect = CGRect(x: bounds.minX,
-                        y: CGFloat(logoRep.pixelsHigh) - bounds.maxY,
-                        width: bounds.width,
-                        height: bounds.height)
 
 func bitmapCanvas(_ px: Int, _ py: Int) -> NSBitmapImageRep? {
     NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: py,
@@ -73,15 +23,24 @@ func bitmapCanvas(_ px: Int, _ py: Int) -> NSBitmapImageRep? {
                      bytesPerRow: 0, bitsPerPixel: 0)
 }
 
-/// Draws the trimmed mark fitted into `target`, preserving aspect ratio.
-func drawMark(into target: CGRect) {
-    let scale = min(target.width / sourceRect.width, target.height / sourceRect.height)
-    let size = CGSize(width: sourceRect.width * scale, height: sourceRect.height * scale)
-    let rect = CGRect(x: target.midX - size.width / 2,
-                      y: target.midY - size.height / 2,
-                      width: size.width, height: size.height)
-    logo.draw(in: rect, from: sourceRect, operation: .sourceOver, fraction: 1,
-              respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+/// A pi-shaped bridge with a curved landing on the right.
+func drawMark(into target: CGRect, color: NSColor = .black) {
+    let unit = min(target.width / 12, target.height / 10)
+    func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint {
+        NSPoint(x: target.midX + (x - 6) * unit, y: target.midY + (y - 5) * unit)
+    }
+    let bridge = NSBezierPath()
+    bridge.lineWidth = 2 * unit
+    bridge.lineCapStyle = .round
+    bridge.move(to: point(1, 9))
+    bridge.line(to: point(11, 9))
+    bridge.move(to: point(4, 9))
+    bridge.line(to: point(3, 1))
+    bridge.move(to: point(8, 9))
+    bridge.line(to: point(8, 4))
+    bridge.curve(to: point(11, 1), controlPoint1: point(8, 2), controlPoint2: point(9, 1))
+    color.setStroke()
+    bridge.stroke()
 }
 
 // MARK: - App icon
@@ -95,36 +54,20 @@ func renderAppIcon(px: Int) -> Data? {
     // drawing; without this the draws land nowhere and the PNGs come out empty.
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = ctx
-    // The exported Default rendition is the finished icon design: background,
-    // layering and system-grid margins are baked in, so it maps onto the canvas
-    // 1:1 instead of being re-framed like the old mark-on-squircle composite.
-    // Source rect = the ENTIRE master, in the MASTER's coordinate space
-    // (appIconMaster.size), never the target's — a size-sized source rect would
-    // crop the bottom-left corner of the 1024x1024 master instead of scaling.
-    // (This SDK's draw(in:from:...) types from: as non-optional NSRect, so
-    // full-source must be spelled out rather than passed as nil.)
-    appIconMaster.draw(in: NSRect(x: 0, y: 0, width: size, height: size),
-                       from: NSRect(origin: .zero, size: appIconMaster.size),
-                       operation: .sourceOver, fraction: 1,
-                       respectFlipped: false,
-                       hints: [.interpolation: NSImageInterpolation.high.rawValue])
+    let tile = NSBezierPath(roundedRect: CGRect(x: size * 0.1, y: size * 0.1,
+                                                width: size * 0.8, height: size * 0.8),
+                            xRadius: size * 0.18, yRadius: size * 0.18)
+    NSColor(srgbRed: 0.07, green: 0.15, blue: 0.2, alpha: 1).setFill()
+    tile.fill()
+    drawMark(into: CGRect(x: size * 0.23, y: size * 0.27, width: size * 0.54, height: size * 0.46),
+             color: NSColor(srgbRed: 1, green: 0.56, blue: 0.17, alpha: 1))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])
 }
 
 // MARK: - Menu bar glyph (template)
 
-// The mark is ~1.97:1, so fitting it into a fixed box made the width the
-// limiting side and left the height unused, rendering it far shorter than the
-// menu bar icons around it. Size from the height and let the width follow.
-let menuBarGlyphHeight: CGFloat = 12.5
-// Centered geometrically the mark reads high, since the thin ring tails carry
-// the bounding box below the planet body. Drop it onto the same visual floor
-// as its neighbours.
-let menuBarGlyphDrop: CGFloat = 1
-// Taller than the mark needs: the same canvas holds the compact Keep Awake
-// symbols. Keep in sync with BlackHoleGlyph.pointSize in
-// Sources/Vorssaint/App/StatusItemController.swift; `--selftest` enforces it.
+// Keep the canvas in sync with BlackHoleGlyph.pointSize.
 let menuBarCanvas = (width: 26, height: 20)
 
 func renderMenuBarIcon(scale: Int) -> Data? {
@@ -134,12 +77,8 @@ func renderMenuBarIcon(scale: Int) -> Data? {
 
     NSGraphicsContext.saveGraphicsState()
     NSGraphicsContext.current = ctx
-    // Height-limited target spanning the full canvas width: drawMark keeps the
-    // aspect ratio and centers, landing the mark at 24.6×12.5 pt. Coordinates
-    // are bottom-up, so dropping it lowers y.
-    let ink = menuBarGlyphHeight * CGFloat(scale)
-    let y = (CGFloat(height) - ink) / 2 - menuBarGlyphDrop * CGFloat(scale)
-    drawMark(into: CGRect(x: 0, y: y, width: CGFloat(width), height: ink))
+    let inset = CGFloat(3 * scale)
+    drawMark(into: CGRect(x: 0, y: inset, width: CGFloat(width), height: CGFloat(height) - 2 * inset))
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])
 }
@@ -193,8 +132,8 @@ for scale in [1, 2] {
 }
 
 // Trimmed mark for in-app use (panel header, onboarding, About).
-let markWidth = 640
-let markHeight = Int(CGFloat(markWidth) * sourceRect.height / sourceRect.width)
+let markWidth = 600
+let markHeight = 500
 if let rep = bitmapCanvas(markWidth, markHeight), let ctx = NSGraphicsContext(bitmapImageRep: rep) {
     rep.size = NSSize(width: markWidth, height: markHeight)
     NSGraphicsContext.saveGraphicsState()

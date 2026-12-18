@@ -245,10 +245,10 @@ final class ShelfService: ObservableObject {
     private var promiseTransfers: [UUID: (target: UUID?, transfer: ShelfFilePromiseTransfer, additions: [Item])] = [:]
 
     private let tempDir: URL = {
-        let id = Bundle.main.bundleIdentifier ?? "com.vorssaint.utils"
+        let id = Bundle.main.bundleIdentifier ?? "local.piisland.utils"
         let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VorssaintShelf", isDirectory: true)
             .appendingPathComponent(id, isDirectory: true)
+            .appendingPathComponent("Shelf", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -2245,17 +2245,6 @@ final class ShelfService: ObservableObject {
         }
     }
 
-    private func cleanLegacyTemporaryFiles() {
-        let legacyDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("VorssaintShelf", isDirectory: true)
-        guard legacyDir != tempDir,
-              let entries = try? FileManager.default.contentsOfDirectory(at: legacyDir,
-                                                                         includingPropertiesForKeys: nil)
-        else { return }
-        for url in entries where url.pathExtension.lowercased() == "png" {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
 
     private func isShelfOwnedFile(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.path
@@ -2440,7 +2429,6 @@ final class ShelfService: ObservableObject {
             }
         }
         cleanTemporaryFiles(keeping: keptPaths, writtenBefore: cutoff)
-        cleanLegacyTemporaryFiles()
     }
 
     // MARK: - Panel

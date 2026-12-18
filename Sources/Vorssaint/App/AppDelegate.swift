@@ -86,11 +86,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // it. Each click still resolves the current process independently.
         _ = AssistiveKeyboard.isRunning
 
-        // Finish the on-disk rename for installs carried over from a pre-2.5
-        // build, or retire a leftover old-named bundle. Returns true when we are
-        // quitting to relaunch under the new name, so skip the rest of startup.
-        if BundleMigration.run() { return }
-
         DispatchQueue.global(qos: .utility).async {
             RecorderGIFWorkspace.sweep()
         }
@@ -178,7 +173,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if AppFeature.monitorPower.isAvailable, PowerSampler.hasInternalBattery {
             MaxCapacityProbe.shared.refreshIfStale()
         }
-        UpdateService.shared.startAutomaticChecks()
         NotificationCenter.default.addObserver(self, selector: #selector(appBecameActive),
                                                name: NSApplication.didBecomeActiveNotification, object: nil)
 
@@ -1305,10 +1299,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     @objc private func appBecameActive() {
-        // Coming back to the app is a good moment to surface a fresh release.
-        // (Menu bar icon recovery happens on a deliberate reopen, not here: this
-        // fires on every activation, so rebuilding here would cause churn/flicker.)
-        UpdateService.shared.checkIfStale()
         restoreAfterAppUpdateHandoff()
         if settingsWindow?.isVisible == true {
             NotificationCenter.default.post(name: LaunchAtLoginSupport.settingsRefreshRequested, object: nil)
@@ -1414,16 +1404,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         completions.forEach { $0() }
     }
 
-    // The SwiftUI panel reports which monitor sections are actually visible; the
-    // popover callback only handles update freshness.
     func popoverWillShow(_ notification: Notification) {
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: .menuPanelWillShow, object: nil)
         }
         SystemMonitor.shared.suppressGPUReadsForTransientUI()
-        if !popoverIsSwitchingAnchor {
-            UpdateService.shared.checkIfStale()
-        }
+        UpdateService.shared.checkIfStale()
     }
 
     func popoverShouldClose(_ popover: NSPopover) -> Bool {
@@ -1694,10 +1680,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             menu.addItem(shelfItem)
         }
 
-        let updatesItem = NSMenuItem(title: strings.menuCheckUpdates, action: #selector(menuCheckUpdates), keyEquivalent: "")
-        updatesItem.target = self
-        menu.addItem(updatesItem)
-
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: strings.menuQuit, action: #selector(quitApp), keyEquivalent: "q")
@@ -1747,11 +1729,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc private func menuOpenShelf() {
         ShelfService.shared.expandDocked()
-    }
-
-    @objc private func menuCheckUpdates() {
-        UpdateService.shared.check(manual: true)
-        openSettingsWindow()
     }
 
     @objc private func quitApp() {
@@ -2619,11 +2596,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         window.setFrameOrigin(NSPoint(x: x.rounded(), y: y.rounded()))
     }
 
-    /// The pre-install update preview, shown before any download from BOTH the
-    /// Settings install button and the menu panel's update banner (the blue
-    /// button most people use), so the changelog is seen first unless the
-    /// person chose to skip it. In the Developer build `downloadAndInstall()`
-    /// is a no-op, so confirming is safe.
+    /// A developer preview of the bundled notes, never an installer.
     func showUpdatePreview() {
         guard case let .available(version) = UpdateService.shared.state else { return }
         if let window = updatePreviewWindow {
@@ -2632,23 +2605,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             window.makeKeyAndOrderFront(nil)
             return
         }
-        // The panel stays open, so its banner shows the download's progress.
-        guard UserDefaults.standard.bool(forKey: DefaultsKey.showReleaseNotesBeforeUpdate) else {
-            if AppInfo.isDeveloperBuild {
-                // The Developer build never installs; say so instead of
-                // ignoring the click.
-                Self.updateLog.log("release notes skipped; the Developer build does not install updates")
-            }
-            UpdateService.shared.downloadAndInstall()
-            return
-        }
         closePopover()
         let host = NSHostingController(rootView: UpdatePreviewView(
             version: version,
             notes: UpdateService.shared.availableNotes,
             onUpdate: { [weak self] in
                 self?.updatePreviewWindow?.close()
-                UpdateService.shared.downloadAndInstall()
+                UpdateService.shared.dismissPreview()
             },
             onCancel: { [weak self] in
                 self?.updatePreviewWindow?.close()

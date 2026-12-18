@@ -14,7 +14,7 @@ enum SettingsBackup {
     @discardableResult
     static func runExportPanel() -> Bool? {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Vorssaint Settings.plist"
+        panel.nameFieldStringValue = "Pi Island Settings.plist"
         panel.allowedContentTypes = [.propertyList]
         panel.canCreateDirectories = true
         NSApp.activate(ignoringOtherApps: true)
@@ -203,7 +203,7 @@ enum SettingsBackup {
                 failCommand("quit the app before importing settings")
             }
             guard let settings = readSettings(at: URL(fileURLWithPath: path)) else {
-                failCommand("\(path) is not a valid Vorssaint backup")
+                failCommand("\(path) is not a valid Pi Island backup")
             }
             Defaults.register()
             apply(settings: settings)
@@ -223,8 +223,7 @@ enum SettingsBackup {
     static var configFileURL: URL {
         SettingsBackupSupport.configFileURL(
             environment: ProcessInfo.processInfo.environment,
-            home: FileManager.default.homeDirectoryForCurrentUser,
-            isDeveloperBuild: AppInfo.isDeveloperBuild)
+            home: FileManager.default.homeDirectoryForCurrentUser)
     }
 
     /// A normal app launch overlays the declared keys after migrating local

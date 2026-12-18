@@ -20,7 +20,6 @@ struct FeedbackDiagnostics: Codable {
     static func current() -> FeedbackDiagnostics {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         let isBeta = AppInfo.isBeta
-        let channel = AppInfo.isDeveloperBuild ? "developer" : (isBeta ? "beta" : (UpdateService.shared.includeBetaUpdates ? "beta-opt-in" : "stable"))
         return FeedbackDiagnostics(
             appVersion: AppInfo.version,
             appBuild: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
@@ -28,7 +27,7 @@ struct FeedbackDiagnostics: Codable {
             macModel: modelIdentifier,
             language: L10n.shared.language.rawValue,
             isBeta: isBeta,
-            updateChannel: channel
+            updateChannel: "pi-island-local"
         )
     }
 

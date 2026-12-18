@@ -1915,28 +1915,6 @@ enum RepositoryFeatureTests {
                    "temp dir \(variable) is empty before the sweep is installed")
         }
 
-        // MARK: An identity-less build that installs creates its stable signing identity
-        // An ad-hoc signature changes hash on every build, so macOS orphans
-        // Accessibility and Screen Recording grants on each rebuild while
-        // System Settings keeps showing them as granted. build.sh therefore
-        // routes identity-less installs through Tools/setup-signing.sh before
-        // signing. The needle is the invocation at the start of a command
-        // line: the ad-hoc fallback's advice string also names the script, and
-        // must not satisfy this check.
-        let runsSigningSetup = buildScript.components(separatedBy: "\n").contains {
-            $0.range(of: #"^\s*(if\s+!?\s*)?\./Tools/setup-signing\.sh"#,
-                     options: .regularExpression) != nil
-        }
-        suite.expect(runsSigningSetup,
-               "an identity-less build that installs invokes Tools/setup-signing.sh itself")
-        // The guard is on the install, not on the variant: a plain --install
-        // replaces the bundle under the released id, so it strands the grants
-        // on the app people actually use. CI never passes --install.
-        let buildScriptCode = buildScript.components(separatedBy: "\n")
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }
-        suite.expect(buildScriptCode.contains { $0.contains("(( DEV || INSTALL ))")
-                                            && $0.contains("developer_id_identity") },
-               "the signing setup guard covers every install, not only the Developer variant")
         // The setup script must run against the stock /usr/bin/openssl, which
         // is LibreSSL: it rejects OpenSSL 3's -legacy flag outright, and the
         // script once died on exactly that with its stderr discarded. The
@@ -1953,15 +1931,12 @@ enum RepositoryFeatureTests {
         // MARK: The stable identity is judged by whether codesign can sign with it
         // A find-identity listing names certificates codesign then rejects, and
         // -v excludes every self-signed one, so neither spelling may decide.
-        for (script, code, identity) in [("build.sh", buildScriptCode, "$LEGACY_IDENTITY"),
-                                         ("Tools/setup-signing.sh", signingSetupCode.components(separatedBy: "\n"),
-                                          "$IDENTITY")] {
-            suite.expect(!code.contains { $0.contains("find-identity") && $0.contains(identity) },
-                   "\(script) never decides the stable identity by a find-identity listing")
-            suite.expect(code.contains { $0.contains("cp /bin/echo") }
-                    && code.contains { $0.contains("--sign \"\(identity)\" \"$probe\"") },
-                   "\(script) asks codesign to sign a throwaway copy of /bin/echo with the stable identity")
-        }
+        let code = signingSetupCode.components(separatedBy: "\n")
+        suite.expect(!code.contains { $0.contains("find-identity") && $0.contains("$IDENTITY") },
+               "setup-signing.sh never decides the stable identity by a find-identity listing")
+        suite.expect(code.contains { $0.contains("cp /bin/echo") }
+                && code.contains { $0.contains("--sign \"$IDENTITY\" \"$probe\"") },
+               "setup-signing.sh asks codesign to sign a throwaway copy of /bin/echo with the stable identity")
 
         // MARK: Uninstallation paths stay aligned across SelfUninstall and Tools/uninstall.sh
         let selfUninstallSource = repository.source(
@@ -1991,19 +1966,6 @@ enum RepositoryFeatureTests {
         }
         suite.expect(uninstallScriptSource.contains("Library/Preferences/ByHost"),
                "script uninstall sweeps ByHost preferences")
-        // zsh passes a plain string to a command as one word, so the script
-        // keeps the closed-lid rule names in an array. They must be the files
-        // the app looks for, under the current name and every earlier one.
-        func sudoersRuleFiles(_ text: String) -> Set<String> {
-            Set(text.components(separatedBy: CharacterSet(charactersIn: " \n\t\"(),"))
-                .filter { $0.hasPrefix("/etc/sudoers.d/") })
-        }
-        let appRuleFiles = sudoersRuleFiles(
-            repository.source(at: "Sources/Vorssaint/Services/ShellSupport.swift"))
-        let scriptRuleFiles = sudoersRuleFiles(uninstallScriptSource.components(separatedBy: "\n")
-            .first { $0.hasPrefix("RULES=(") } ?? "")
-        suite.expect(!appRuleFiles.isEmpty && scriptRuleFiles == appRuleFiles,
-               "script uninstall looks for the same closed-lid rule files as the app: \(scriptRuleFiles.sorted())")
         // Restoring sleep used to be fired and forgotten at both exits. A
         // failure there leaves `pmset disablesleep 1` set system-wide, and
         // removal deletes the flag that launch-time recovery reads before it

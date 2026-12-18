@@ -7,7 +7,7 @@ import Foundation
 import CoreGraphics
 
 enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
+    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch, orangePi
     var id: String { rawValue }
 
     var symbol: String {
@@ -31,6 +31,7 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .scratchpad: return "note.text"
         case .agents: return "sparkles"
         case .watch: return "eye"
+        case .orangePi: return "chart.xyaxis.line"
         }
     }
 
@@ -53,12 +54,13 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .scratchpad: return "p"
         case .agents: return "g"
         case .watch: return "o"
+        case .orangePi: return "h"
         }
     }
 
     func isAvailable(in defaults: UserDefaults = .standard) -> Bool {
         switch self {
-        case .controls, .music: return true
+        case .controls, .music, .orangePi: return true
         case .timer: return AppFeature.notchTimer.isAvailable(in: defaults)
         case .camera: return AppFeature.cameraPreview.isAvailable(in: defaults)
         case .downloads: return AppFeature.notchDownloads.isAvailable(in: defaults)
@@ -211,7 +213,7 @@ extension NotchModule {
     var pageTop: NotchPageTop {
         switch self {
         case .music: return .wrapsCamera
-        case .system: return .none
+        case .system, .orangePi: return .none
         default: return .row
         }
     }
@@ -824,7 +826,7 @@ enum NotchMusicStripLayout {
 }
 
 enum NotchCompactActivity: String, Identifiable {
-    case timer, watch, downloads, agents, calendar, music, keepAwake
+    case timer, watch, downloads, agents, calendar, music, keepAwake, orangePi
 
     var id: String { rawValue }
 
@@ -837,6 +839,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .calendar: return FeatureStrings.notchCalendar(language).title
         case .music: return FeatureStrings.notch(language).music
         case .keepAwake: return Strings.localized(language).keepAwakeTitle
+        case .orangePi: return "Orange Pi"
         }
     }
 
@@ -850,6 +853,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .calendar: return .calendar
         case .music: return .music
         case .keepAwake: return .controls
+        case .orangePi: return .orangePi
         }
     }
 
@@ -923,7 +927,9 @@ struct NotchActivitySelection {
     }
 
     mutating func reconcile(available: [NotchCompactActivity]) {
-        guard available.isEmpty else { return }
+        // The board can report continuously. Do not retain a picker choice
+        // across sessions of transient activities just because it is online.
+        guard available.isEmpty || (available.count == 1 && available.first == .orangePi) else { return }
         preferred = nil
         companion = nil
     }
@@ -973,6 +979,8 @@ enum NotchCapsuleLayout {
     static let levelFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     static let readingFont = NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
     static let smallFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    /// Reserve three digits for each value so updates do not resize the strip.
+    static let orangePiWidth = width("CPU 100%", font: levelFont) + groupSpacing + width("100°C", font: levelFont)
 
     /// The widest each kind of strip grows, in points of capsule.
     enum Maximum {
@@ -1360,6 +1368,8 @@ enum NotchControlItem: String, CaseIterable, Identifiable {
 }
 
 enum NotchQuickAccessSide: String, CaseIterable, Codable {
+    var capacity: Int { self == .bottom ? 4 : 3 }
+
     case left, right, bottom
 }
 
@@ -1422,13 +1432,13 @@ struct NotchQuickButton: Codable, Equatable, Identifiable {
 struct NotchQuickAccessConfiguration: Equatable, Codable {
     var buttons: [NotchQuickButton]
     private var version = 1
-    static let maximumPerSide = 3
     static let initial = Self(buttons: [
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, action: .explore, side: .left),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000002")!, action: .module(.timer), side: .left),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000003")!, action: .settings, side: .right),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000004")!, action: .module(.mixer), side: .right),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000005")!, action: .module(.music), side: .bottom),
+        NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!, action: .module(.orangePi), side: .bottom),
     ])
     var actions: [NotchQuickAction] { buttons.compactMap(\.action) }
     var hasBottom: Bool { buttons.contains { $0.side == .bottom } }
@@ -1449,7 +1459,7 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
         var counts: [NotchQuickAccessSide: Int] = [:]
         let safe = buttons.prefix(64).compactMap { button -> NotchQuickButton? in
             guard button.action != nil, ids.insert(button.id).inserted,
-                  counts[button.side, default: 0] < Self.maximumPerSide else { return nil }
+                  counts[button.side, default: 0] < button.side.capacity else { return nil }
             counts[button.side, default: 0] += 1
             var result = button
             result.label = String(button.label.components(separatedBy: .newlines).joined(separator: " ")
@@ -1499,7 +1509,7 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
 
     /// Whether a side has a free place. A hidden button still holds its own.
     func hasRoom(on side: NotchQuickAccessSide) -> Bool {
-        buttons.filter { $0.side == side }.count < Self.maximumPerSide
+        buttons.lazy.filter { $0.side == side }.count < side.capacity
     }
 
     /// Swaps a button with its neighbour on the same side. False when it is
@@ -1562,7 +1572,7 @@ enum NotchQuickAccessLayout {
                           side: NotchQuickAccessSide) -> CGRect {
         guard count > 0 else { return .null }
         let first = center(index: 0, progress: 1, edge: edge, top: top, side: side)
-        let last = center(index: min(3, count) - 1, progress: 1, edge: edge, top: top, side: side)
+        let last = center(index: min(side.capacity, count) - 1, progress: 1, edge: edge, top: top, side: side)
         let radius = diameter / 2
         if side == .bottom {
             return CGRect(x: first.x - radius, y: edge, width: last.x - first.x + diameter,
@@ -1594,7 +1604,7 @@ enum NotchQuickAccessLayout {
 
     static func hitTest(_ point: CGPoint, count: Int, edge: CGFloat, top: CGFloat,
                         side: NotchQuickAccessSide) -> Bool {
-        (0..<max(0, min(3, count))).contains { index in
+        (0..<max(0, min(side.capacity, count))).contains { index in
             let center = center(index: index, progress: 1, edge: edge, top: top, side: side)
             return hypot(point.x - center.x, point.y - center.y) <= diameter / 2
         }
@@ -1796,14 +1806,14 @@ enum NotchSupport {
                           calendar: calendar, music: music, keepAwake: keepAwake).first
     }
 
-    /// Keep Awake comes last: a session can run all day, even more than
-    /// music plays, and it only says that the Mac stays awake. A watch
-    /// follows the timer: the person started both and is waiting on them.
+    /// A watch follows the timer: the person started both and is waiting on
+    /// them. Long-running Keep Awake and passive board readings yield to both.
     static func compactActivities(timer: Bool, watch: Bool = false, downloads: Bool, agents: Bool,
-                                  calendar: Bool, music: Bool, keepAwake: Bool = false) -> [NotchCompactActivity] {
+                                  calendar: Bool, music: Bool, keepAwake: Bool = false,
+                                  orangePi: Bool = false) -> [NotchCompactActivity] {
         let candidates: [(Bool, NotchCompactActivity)] = [
             (timer, .timer), (watch, .watch), (downloads, .downloads), (agents, .agents),
-            (calendar, .calendar), (music, .music), (keepAwake, .keepAwake)
+            (calendar, .calendar), (music, .music), (keepAwake, .keepAwake), (orangePi, .orangePi)
         ]
         return candidates.compactMap { $0.0 ? $0.1 : nil }
     }
@@ -2529,6 +2539,16 @@ struct NotchGeometry: Equatable {
         compact.minimumCompactWidth = cameraWidth + wing * 2
         return compact
     }
+    /// Keep both values clear of the camera. Crowded menus put them on
+    /// one line below it; a simulated notch has that line to itself.
+    var compactOrangePiGeometry: NotchGeometry {
+        var compact = self
+        let wing: CGFloat = 80
+        compact.compactSideRoom = isNotched && (compactSideRoom ?? 0) >= wing ? wing : 0
+        compact.minimumCompactWidth = cameraWidth + wing * 2
+        compact.minimumWing = wing
+        return compact
+    }
     static let calendarWingRange: ClosedRange<CGFloat> = 72...120
     /// Give the title useful space beside the camera, as wide as the title or
     /// the clock needs, so neither wing ends in a band of empty black. When
@@ -2790,6 +2810,9 @@ struct NotchGeometry: Equatable {
             case .agents:
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
+            case .orangePi:
+                // The collector's dashboard scrolls inside the page on smaller displays.
+                contentHeight = layout == .custom ? budget : 550
             // Lists and previews fill the chosen content budget.
             case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .watch:
                 contentHeight = budget
