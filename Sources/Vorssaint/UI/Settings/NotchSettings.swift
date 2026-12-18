@@ -9,6 +9,7 @@ struct NotchSettings: View {
     @ObservedObject private var features = FeatureRuntime.shared
     @ObservedObject private var permissions = Permissions.shared
     @ObservedObject private var notch = NotchService.shared
+    @ObservedObject private var widgets = IslandWidgetStore.shared
     @ObservedObject private var router = SettingsRouter.shared
     @AppStorage(DefaultsKey.notchGesturesEnabled) private var gesturesEnabled = true
     @AppStorage(DefaultsKey.notchKeyboardLight) private var keyboardLight = true
@@ -168,6 +169,7 @@ struct NotchSettings: View {
             NotchSettingsTabRow(tab: $tab, language: l10n.language, showsCompanion: features.isAvailable(.notchMascot),
                                 canOpen: enabled) { NotchService.shared.open() }
             if tab == .content {
+                IslandWidgetsSettings()
                 GeometryReader { proxy in contentEditor(in: proxy.size) }
             } else if tab == .companion {
                 NotchMascotSettings(embedded: true)
@@ -177,6 +179,9 @@ struct NotchSettings: View {
         }
         .padding(.horizontal, 22).padding(.top, 22)
         .onChange(of: configuration) { _, _ in sync() }
+        .onChange(of: widgets.revision) {
+            if selectedModule.isWidget && !selectedModule.isAvailable() { selectedModule = .controls }
+        }
         .onChange(of: accessData) { _, _ in NotchService.shared.syncWithPreferences() }
         .onChange(of: browserCovers) { _, _ in NotchMusicService.shared.syncBrowserCovers() }
         .onChange(of: tab) { _, _ in draggingModule = nil; draggingControl = nil }
@@ -394,7 +399,7 @@ struct NotchSettings: View {
     }
 
     private func hasOptions(_ module: NotchModule) -> Bool {
-        ![.mixer, .system, .tools, .orangePi].contains(module)
+        !module.isWidget && ![.mixer, .system, .tools].contains(module)
     }
 
     @ViewBuilder private func moduleOptions(_ module: NotchModule) -> some View {
@@ -542,7 +547,7 @@ struct NotchSettings: View {
         case .watch:
             NotchWatchSettingsControls()
                 .toggleStyle(TrailingSwitchToggleStyle())
-        case .mixer, .system, .tools, .orangePi:
+        case .mixer, .system, .tools, .widget:
             EmptyView()
         }
     }
@@ -868,7 +873,7 @@ struct NotchSettings: View {
     /// The one feature a page needs; Captures and System accept any of several.
     private func moduleFeature(_ module: NotchModule) -> AppFeature? {
         switch module {
-        case .controls, .music, .captures, .system, .orangePi: return nil
+        case .controls, .music, .captures, .system, .widget: return nil
         case .mixer: return .mixer
         case .clipboard: return .clipboardHistory
         case .files: return .shelf

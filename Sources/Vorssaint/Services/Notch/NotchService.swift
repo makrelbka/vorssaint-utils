@@ -559,7 +559,7 @@ final class NotchService: ObservableObject {
     }
 
     var hasOrangePiActivity: Bool {
-        !suspended && orangePiReading != nil && modules.contains(.orangePi)
+        !suspended && orangePiReading != nil && modules.contains(.widget("orangePi"))
     }
 
     var compactActivity: NotchCompactActivity? {
@@ -1212,7 +1212,7 @@ final class NotchService: ObservableObject {
         let signature = NotchEvent.allCases.map { String(NotchSupport.routes($0)) }.joined()
             + NotchSupport.idleContent().rawValue + String(NotchSupport.watchesMusicActivity())
             + String(NotchKeepAwakeSupport.showsActivity())
-            + modules.map(\.rawValue).joined()
+            + modules.map(\.rawValue).joined(separator: ",")
             + String(AppFeature.fanControl.isAvailable)
             + String(NotchSupport.routesShelf()) + String(NotchSupport.revealsShelfDrag())
             + String(NotchSupport.routesCaptureControls())
@@ -4129,7 +4129,7 @@ final class NotchService: ObservableObject {
 
     private func bindEvents() {
         subscriptions.removeAll()
-        if modules.contains(.orangePi) {
+        if modules.contains(.widget("orangePi")) {
             NotchOrangePiReading.observe { [weak self] reading in
                 guard let self, !self.suspended, self.orangePiReading != reading else { return }
                 let changedVisibility = (self.orangePiReading == nil) != (reading == nil)

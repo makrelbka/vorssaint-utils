@@ -3,9 +3,70 @@
 Unofficial local fork of Vorssaint 3.4.4 with Orange Pi monitoring in Dynamic Island.
 Run `./build.sh --dev` on Apple Silicon to build `build/stage.noindex/Pi Island.app`
 without installing or launching it. The app uses `local.piisland.utils`, its own icon,
-and ad-hoc signing. It does not check for or install upstream releases. Rebuilds can
+and ad-hoc signing. It checks upstream on request, never installing official binaries. Rebuilds can
 require new macOS permission grants, and ad-hoc signing cannot authenticate the
 privileged fan-control helper.
+
+## Add a page to Dynamic Island
+
+Open **Settings → Dynamic Island → Content → Add Widget**. Import a self-contained
+HTML file, use a dashboard URL, or create an editable clock from the template.
+**Manage Widgets** previews, edits and removes your pages. Switch any section off
+without losing its place. Open a visible page from **Explore** or pin it with
+**Layout → +**. The bottom row has four slots. Use a side if it is full.
+
+Two pages ship with the fork. **Orange Pi** embeds the existing local dashboard
+(`http://127.0.0.1:18741/`). Its collapsed CPU and temperature strip reads recent
+samples from `~/Library/Application Support/OrangePiMonitor/history.sqlite3`
+read-only. **VPN** displays the collector's VPN status, country and one hour
+of latency. It does not change connections. Keep the collector running; the
+separate menu app is not needed.
+
+### Build a widget without rebuilding the app
+
+```sh
+pi="$HOME/Applications/Pi Island.app/Contents/MacOS/PiIsland"
+"$pi" --widgets new my-clock
+cd "$HOME/Library/Application Support/Pi Island/Widgets/my-clock"
+# Edit index.html and widget.json, then:
+"$pi" --widgets validate .
+"$pi" --widgets reload
+"$pi" --widgets list
+```
+
+Each folder contains a UTF-8 `widget.json` (16 KiB maximum). Its ID must match
+the folder name (1–64 ASCII letters, digits, hyphens or underscores). Keep the
+ID stable to retain pinned buttons. Use an SF Symbol and a height of 160–640 pt.
+
+```json
+{"id":"my-clock","title":"My clock","symbol":"clock","height":200,"html":"index.html"}
+```
+
+Use **either** `html` (one UTF-8 `index.html`, up to 1 MiB, inline JS/CSS,
+no network or local file access) **or** `url` (HTTPS or HTTP on localhost,
+127.0.0.1 or [::1], without credentials). Port 18741 is reserved for the bundled
+monitor. For dynamic data, serve your own dashboard on another loopback port.
+Remote pages can make network requests: use only trusted dashboards.
+Native providers are reserved for bundled widgets. **Reload Widgets** rereads
+the folder and reports invalid manifests without stopping other widgets.
+
+## Bring in upstream fixes
+
+**Settings → About → Check for Source Updates** compares against the latest
+stable Vorssaint release on GitHub. From a clean fork checkout, run:
+
+```sh
+Tools/pi-upstream check
+Tools/pi-upstream prepare
+```
+
+Preparation fetches source and starts a merge in a separate sibling worktree.
+Review it there, resolve any conflicts, keep the fork identity, widget files
+and build steps, and commit the merge. Run `Tools/pi-upstream verify vX.Y.Z`
+from the original checkout with the actual tag. Only a successful test and build
+prints the fast-forward and rollback commands. Neither step publishes or installs
+anything. Quit Pi Island and replace only its bundle with the verified build.
+Keep the previous bundle for rollback. Personal widgets live outside the repo.
 
 The original README follows for reference. Its downloads, Homebrew commands,
 uninstaller, signing instructions and support links are for **Vorssaint**, not Pi Island.

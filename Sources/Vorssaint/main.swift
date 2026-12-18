@@ -2,6 +2,11 @@
 // Copyright (C) 2026 Vorssaint
 
 import AppKit
+import Combine
+
+if CommandLine.arguments.dropFirst().first == "--widgets" {
+    IslandWidgetCommand.run(Array(CommandLine.arguments.dropFirst(2)))
+}
 
 // Select backup mode before cleanup and diagnostic arguments can act. Invalid
 // backup commands must leave files, input mappings and recovery journals alone.
@@ -40,4 +45,10 @@ let app = NSApplication.shared
 let delegate = AppDelegate()
 delegate.configuredFeatureKeys = configuredFeatureKeys
 app.delegate = delegate
+let widgetChanges = IslandWidgetStore.shared.$revision.dropFirst().receive(on: DispatchQueue.main).sink { _ in
+    NotchService.shared.syncWithPreferences()
+}
+let widgetReload = DistributedNotificationCenter.default().addObserver(
+    forName: IslandWidgetStore.reloadRequest, object: nil, queue: .main
+) { _ in IslandWidgetStore.shared.reload() }
 app.run()

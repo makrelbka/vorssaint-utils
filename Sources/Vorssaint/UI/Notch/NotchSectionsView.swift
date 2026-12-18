@@ -113,7 +113,7 @@ struct NotchSectionsView: View {
                     .minimumScaleFactor(0.85)
                     .multilineTextAlignment(.center)
                     .frame(height: 27)
-                Text("⌥⌘" + module.shortcutKey.uppercased())
+                Text(module.shortcutKey.isEmpty ? "" : "⌥⌘" + module.shortcutKey.uppercased())
                     .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.6))
             }
@@ -140,14 +140,14 @@ struct NotchSectionsView: View {
         .accessibilityIdentifier("notch.module.\(module.rawValue)")
         // A stepped-away row sits under the header, clipped; it keeps no
         // tooltip there.
-        .help(visible ? module.title(l10n.language) + "  ⌥⌘" + module.shortcutKey.uppercased() : "")
+        .help(visible ? module.title(l10n.language) + (module.shortcutKey.isEmpty ? "" : "  ⌥⌘" + module.shortcutKey.uppercased()) : "")
     }
 
     private func tint(for module: NotchModule) -> Color {
         switch module {
         case .music: return .pink
         case .calendar: return .red
-        case .timer, .orangePi: return .orange
+        case .timer, .widget: return .orange
         default: return .white.opacity(0.85)
         }
     }

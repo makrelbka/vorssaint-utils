@@ -1,0 +1,7 @@
+{
+  "id": "vpn",
+  "title": "VPN",
+  "symbol": "shield.lefthalf.filled",
+  "height": 240,
+  "provider": "vpn"
+}

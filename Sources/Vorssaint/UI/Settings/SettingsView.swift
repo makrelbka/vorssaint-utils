@@ -633,6 +633,9 @@ struct AboutSettings: View {
             Section {
                 aboutContent
             }
+            Section("Upstream source") {
+                IslandUpstreamSettings()
+            }
         }
         .formStyle(.grouped)
     }

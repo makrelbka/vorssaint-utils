@@ -94,7 +94,7 @@ struct NotchEditorStrings {
         case .scratchpad: return scratchpadSummary
         case .agents: return agentsSummary
         case .watch: return watchSummary
-        case .orangePi: return "Orange Pi · CPU · °C · RAM · VPN"
+        case .widget(let id): return IslandWidgetStore.shared[id]?.title ?? id
         }
     }
 }

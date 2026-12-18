@@ -17,7 +17,7 @@ struct NotchOrangePiStrip: View {
                         .padding(.horizontal, NotchCapsuleLayout.side(geometry) + NotchCapsuleLayout.endPadding)
                         .frame(width: size.width, height: size.height)
                 } else {
-                    Button { service.openActivity(.orangePi) } label: {
+                    Button { service.openActivity(.widget("orangePi")) } label: {
                         if geometry.isNotched && !geometry.compactActivityUsesFooter {
                             wings(reading)
                         } else {

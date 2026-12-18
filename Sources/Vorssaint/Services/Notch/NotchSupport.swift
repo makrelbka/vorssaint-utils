@@ -6,9 +6,49 @@ import Combine
 import Foundation
 import CoreGraphics
 
-enum NotchModule: String, CaseIterable, Identifiable {
-    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch, orangePi
+enum NotchModule: RawRepresentable, CaseIterable, Identifiable, Hashable {
+    case controls, mixer, music, clipboard, captures, files, system, tools, calendar, notifications, timer, camera, downloads, scratchpad, agents, watch
+    case widget(String)
+
+    // IDs are the persistence contract for ordering, visibility, home and floating buttons.
+    static let native: [Self] = [.controls, .mixer, .music, .clipboard, .captures, .files, .system,
+                                .tools, .calendar, .notifications, .timer, .camera, .downloads, .scratchpad, .agents, .watch]
+    private static let byID = Dictionary(uniqueKeysWithValues: native.map { ($0.rawValue, $0) })
+    static var allCases: [Self] { native + IslandWidgetStore.shared.widgets.map { .widget($0.id) } }
+
+    init?(rawValue: String) {
+        if let page = Self.byID[rawValue] { self = page }
+        else if IslandWidgetStore.shared[rawValue] != nil { self = .widget(rawValue) }
+        else { return nil }
+    }
+
+    var rawValue: String {
+        switch self {
+        case .controls: return "controls"
+        case .mixer: return "mixer"
+        case .music: return "music"
+        case .clipboard: return "clipboard"
+        case .captures: return "captures"
+        case .files: return "files"
+        case .system: return "system"
+        case .tools: return "tools"
+        case .calendar: return "calendar"
+        case .notifications: return "notifications"
+        case .timer: return "timer"
+        case .camera: return "camera"
+        case .downloads: return "downloads"
+        case .scratchpad: return "scratchpad"
+        case .agents: return "agents"
+        case .watch: return "watch"
+        case .widget(let id): return id
+        }
+    }
+
     var id: String { rawValue }
+    var isWidget: Bool {
+        if case .widget = self { return true }
+        return false
+    }
 
     var symbol: String {
         switch self {
@@ -31,11 +71,11 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .scratchpad: return "note.text"
         case .agents: return "sparkles"
         case .watch: return "eye"
-        case .orangePi: return "chart.xyaxis.line"
+        case .widget(let id): return IslandWidgetStore.shared[id]?.symbol ?? "square.dashed"
         }
     }
 
-    /// Stable across ordering and languages; every destination has a direct key.
+    /// User widgets have no reserved key; they can be pinned like native sections.
     var shortcutKey: String {
         switch self {
         case .controls: return "c"
@@ -54,13 +94,16 @@ enum NotchModule: String, CaseIterable, Identifiable {
         case .scratchpad: return "p"
         case .agents: return "g"
         case .watch: return "o"
-        case .orangePi: return "h"
+        case .widget("orangePi"): return "h"
+        case .widget("vpn"): return "u"
+        case .widget: return ""
         }
     }
 
     func isAvailable(in defaults: UserDefaults = .standard) -> Bool {
         switch self {
-        case .controls, .music, .orangePi: return true
+        case .controls, .music: return true
+        case .widget(let id): return IslandWidgetStore.shared[id] != nil
         case .timer: return AppFeature.notchTimer.isAvailable(in: defaults)
         case .camera: return AppFeature.cameraPreview.isAvailable(in: defaults)
         case .downloads: return AppFeature.notchDownloads.isAvailable(in: defaults)
@@ -213,7 +256,7 @@ extension NotchModule {
     var pageTop: NotchPageTop {
         switch self {
         case .music: return .wrapsCamera
-        case .system, .orangePi: return .none
+        case .system, .widget: return .none
         default: return .row
         }
     }
@@ -853,7 +896,7 @@ enum NotchCompactActivity: String, Identifiable {
         case .calendar: return .calendar
         case .music: return .music
         case .keepAwake: return .controls
-        case .orangePi: return .orangePi
+        case .orangePi: return .widget("orangePi")
         }
     }
 
@@ -1438,7 +1481,7 @@ struct NotchQuickAccessConfiguration: Equatable, Codable {
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000003")!, action: .settings, side: .right),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000004")!, action: .module(.mixer), side: .right),
         NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000005")!, action: .module(.music), side: .bottom),
-        NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!, action: .module(.orangePi), side: .bottom),
+        NotchQuickButton(id: UUID(uuidString: "00000000-0000-4000-8000-000000000006")!, action: .module(.widget("orangePi")), side: .bottom),
     ])
     var actions: [NotchQuickAction] { buttons.compactMap(\.action) }
     var hasBottom: Bool { buttons.contains { $0.side == .bottom } }
@@ -1697,7 +1740,9 @@ enum NotchSupport {
     }
 
     static func moduleShortcut(_ characters: String, modules: [NotchModule]) -> NotchModule? {
-        modules.first { $0.shortcutKey == characters.lowercased() }
+        guard !characters.isEmpty else { return nil }
+        let key = characters.lowercased()
+        return modules.first { $0.shortcutKey == key }
     }
 
     static func filteredModules(_ modules: [NotchModule], query: String,
@@ -2810,9 +2855,9 @@ struct NotchGeometry: Equatable {
             case .agents:
                 // Only the cards a person chose; a short set leaves a short island.
                 contentHeight = min(budget, agentsHeight.map { $0 > 0 ? $0 : NotchLayout.emptyHeight } ?? budget)
-            case .orangePi:
-                // The collector's dashboard scrolls inside the page on smaller displays.
-                contentHeight = layout == .custom ? budget : 550
+            case .widget(let id):
+                let requested = CGFloat(IslandWidgetStore.shared[id]?.height ?? 320)
+                contentHeight = layout == .custom ? min(budget, requested) : requested
             // Lists and previews fill the chosen content budget.
             case .mixer, .calendar, .clipboard, .captures, .files, .notifications, .downloads, .camera, .scratchpad, .watch:
                 contentHeight = budget

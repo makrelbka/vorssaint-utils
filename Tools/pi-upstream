@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Prepare upstream source updates without changing the current checkout."""
+
+import argparse
+import json
+from pathlib import Path
+import plistlib
+import re
+from shlex import quote
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = 'vorssaint/vorssaint-utils'
+URL = 'https://github.com/' + PROJECT
+TAG = re.compile(r'v[0-9]+\.[0-9]+\.[0-9]+')
+APP = Path('Pi Island.app/Contents')
+
+
+def git(*args, cwd=ROOT):
+    return subprocess.check_output(['git', *args], cwd=cwd, text=True).strip()
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def version(tag):
+    return tuple(map(int, tag[1:].split('.')))
+
+
+def latest():
+    remote = git('remote', 'get-url', 'upstream') if 'upstream' in git('remote').splitlines() else URL
+    if remote.startswith('file://'):
+        # Local mirrors have no GitHub release metadata.
+        tags = [line.split('/')[-1] for line in git('ls-remote', '--tags', '--refs', remote).splitlines()]
+        tag = max(filter(TAG.fullmatch, tags), key=version, default='')
+    else:
+        require(remote in (URL, URL + '.git', 'git@github.com:' + PROJECT + '.git'),
+                'Unexpected upstream URL. Expected ' + URL)
+        # Use macOS's trust store, including when a separate Python has no CA bundle.
+        response = subprocess.check_output(['/usr/bin/curl', '-q', '-fsS', '--max-time', '20',
+                                            'https://api.github.com/repos/' + PROJECT + '/releases/latest'])
+        tag = json.loads(response)['tag_name']
+    require(TAG.fullmatch(tag), 'No stable vX.Y.Z release found.')
+    return remote, tag
+
+
+def clean(path):
+    require(not git('status', '--porcelain', cwd=path),
+            f'Commit or set aside local changes first: {path}')
+    require(not Path(git('rev-parse', '--absolute-git-dir', cwd=path), 'MERGE_HEAD').exists(),
+            f'Finish the pending merge first: {path}')
+
+
+def prepare(remote, tag, base, path, branch):
+    clean(ROOT)
+    require(version(tag) > version(base), f'Already at or beyond {tag}.')
+    require(not path.exists() and not git('branch', '--list', branch),
+            f'Update already exists: inspect {path} and {branch}.')
+    # Fetch the complete intervening range, not a second depth-one tip. Git
+    # can stop at the existing shallow boundary; never merge unrelated roots.
+    ref = 'refs/tags/' + tag
+    base_ref = 'refs/tags/' + base
+    git('fetch', '--no-tags', '--no-recurse-submodules', remote, f'{base_ref}:{base_ref}', f'{ref}:{ref}')
+    target = git('rev-parse', ref + '^{commit}')
+    ancestor = git('rev-parse', base_ref + '^{commit}')
+    for tip in ('HEAD', target):
+        require(git('merge-base', ancestor, tip) == ancestor,
+                f'{tip} does not descend from {base}. Check the shallow boundary and upstream history.')
+    git('worktree', 'add', '-b', branch, str(path), 'HEAD')
+    result = subprocess.run(['git', '-c', 'rerere.enabled=false', 'merge', '--no-commit', '--no-ff', target], cwd=path)
+    where = 'git -C ' + quote(str(path))
+    print(f'Update branch: {branch}\n{where} status')
+    print('Review the entire candidate (especially build.sh and widget integration). Resolve conflicts manually, stage the resolutions, then:')
+    print(f'{where} diff --cached HEAD\n{where} commit\nTools/pi-upstream verify {tag}')
+    print(f'To abandon an in-progress merge: {where} merge --abort')
+    print(f'Cleanup after abort or promotion: git worktree remove {quote(str(path))} (branch retained)')
+    require(result.returncode == 0, 'Merge did not complete. Inspect the worktree above; original checkout unchanged.')
+
+
+def verify(tag, path, branch):
+    clean(ROOT)
+    clean(path)
+    head = git('rev-parse', 'HEAD')
+    candidate = git('rev-parse', 'refs/heads/' + branch)
+    target = git('rev-parse', 'refs/tags/' + tag + '^{commit}')
+    require(git('rev-parse', '--path-format=absolute', '--git-common-dir', cwd=path)
+            == git('rev-parse', '--path-format=absolute', '--git-common-dir')
+            and git('symbolic-ref', 'HEAD', cwd=path) == 'refs/heads/' + branch
+            and git('show', '-s', '--format=%P', candidate) == f'{head} {target}',
+            'Expected one reviewed merge of the requested release onto the current HEAD.')
+    subprocess.run(['./build.sh', '--test-suite=notch', '--test-suite=settings',
+                    '--test-suite=updates', '--test-suite=repository'], cwd=path, check=True)
+    contents = path / 'build/stage.noindex' / APP
+    plist = contents / 'Info.plist'
+    previous = plist.stat().st_ctime_ns if plist.exists() else None
+    subprocess.run(['./build.sh', '--dev'], cwd=path, check=True)
+    require(plist.stat().st_ctime_ns != previous, 'Dev build did not refresh the staged bundle.')
+    info = plistlib.loads(plist.read_bytes())
+    require(info.get('CFBundleIdentifier') == 'local.piisland.utils' and info.get('CFBundleExecutable') == 'PiIsland',
+            'Candidate lost Pi Island identity.')
+    for widget in ('orangePi', 'vpn'):
+        require((contents / 'Resources/IslandWidgets' / widget / 'widget.json').is_file(),
+                f'Candidate lost {widget} widget.')
+    clean(path)
+    clean(ROOT)
+    require(git('rev-parse', 'HEAD', cwd=path) == candidate and git('rev-parse', 'HEAD') == head,
+            'Checkout changed during verification.')
+    print('Verified. Promote from the original checkout (source only):')
+    print(f'test "$(git rev-parse HEAD)" = {head} && git merge --ff-only {candidate}')
+    print(f'Rollback after promotion: git revert -m 1 {candidate}')
+    print(f'Cleanup after promotion: git worktree remove {quote(str(path))}')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('check', help='show merged source, installed app and latest stable release')
+    commands.add_parser('prepare', help='fetch and merge without committing in a sibling worktree').add_argument('tag', nargs='?')
+    commands.add_parser('verify', help='run reviewed candidate tests and dev build, then print promotion instructions').add_argument('tag')
+    args = parser.parse_args()
+    tag = getattr(args, 'tag', None)
+    require(not tag or TAG.fullmatch(tag), 'Expected vX.Y.Z.')
+    if args.command != 'verify':
+        # A fresh clone of the fork need not contain any upstream tags.
+        info = plistlib.loads((ROOT / 'Resources/Info.plist').read_bytes())
+        base = 'v' + info['CFBundleShortVersionString']
+        require(TAG.fullmatch(base), 'Expected a stable source version in Resources/Info.plist.')
+        remote, newest = latest()
+        print(f'Merged source: {base}\nLatest stable: {newest}')
+        if args.command == 'check':
+            plist = Path.home() / 'Applications' / APP / 'Info.plist'
+            if not plist.exists():
+                plist = Path('/Applications') / APP / 'Info.plist'
+            installed = plistlib.loads(plist.read_bytes()).get('CFBundleShortVersionString', 'unknown') if plist.exists() else 'not installed'
+            print('Installed Pi Island:', installed)
+            return
+        tag = tag or newest
+        require(version(tag) <= version(newest), 'Requested tag exceeds the latest stable release.')
+    require(git('symbolic-ref', '--short', 'HEAD'), 'Check out your fork branch first.')
+    path = ROOT.with_name(ROOT.name + '-upstream-' + tag)
+    branch = 'pi-upstream/' + tag
+    if args.command == 'prepare':
+        prepare(remote, tag, base, path, branch)
+    else:
+        verify(tag, path, branch)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, plistlib.InvalidFileException) as error:
+        sys.exit(str(error))
