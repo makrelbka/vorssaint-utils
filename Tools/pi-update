@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Fast-forward orange-pi and install Pi Island in ~/Applications on this Mac."""
+
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path(__file__).resolve().parents[1]
+PROJECT = 'github.com/makrelbka/vorssaint-utils.git'
+ORIGINS = ('https://' + PROJECT, 'ssh://git@' + PROJECT, 'git@' + PROJECT.replace('/', ':', 1))
+BRANCH = 'refs/heads/orange-pi'
+REMOTE = 'refs/remotes/origin/orange-pi'
+APP = Path.home().resolve() / 'Applications/Pi Island.app'
+STORE = APP.parent / '.pi-update.noindex'
+BACKUP = STORE / APP.name
+STAGED = ROOT / 'build/stage.noindex' / APP.name
+BINARY = 'Contents/MacOS/PiIsland'
+IDENTIFIER = 'local.piisland.utils'
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit(message)
+
+
+def git(*args):
+    return subprocess.check_output(['git', *args], cwd=ROOT, text=True).rstrip('\n')
+
+
+def clean_head():
+    require(git('rev-parse', '--show-toplevel') == str(ROOT)
+            and git('symbolic-ref', 'HEAD') == BRANCH, 'Use the orange-pi checkout of this fork.')
+    require(not git('status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'),
+            'Commit or set aside local changes first.')
+    directory = Path(git('rev-parse', '--absolute-git-dir'))
+    for name in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'sequencer'):
+        require(not (directory / name).exists(), 'Finish the pending Git operation first.')
+    return git('rev-parse', 'HEAD')
+
+
+def update_source():
+    before = clean_head()
+    require(git('remote', 'get-url', '--all', 'origin') in ORIGINS,
+            'Expected origin https://' + PROJECT + ' or its SSH equivalent.')
+    # Ignore configured wildcard refspecs; never fetch tags, other branches or submodules.
+    git('fetch', '--no-tags', '--no-prune', '--no-recurse-submodules', '--refmap=',
+        'origin', BRANCH + ':' + REMOTE)
+    target = git('rev-parse', REMOTE + '^{commit}')
+    if target != before:
+        require(git('merge-base', before, target) == before,
+                'Local orange-pi is ahead or divergent. Reconcile it manually.')
+        require(clean_head() == before, 'Checkout changed during fetch.')
+        git('merge', '--ff-only', '--no-overwrite-ignore', target)
+        require(clean_head() == target, 'Unexpected checkout after fast-forward.')
+    return target
+
+
+def check_identity(bundle):
+    info = bundle / 'Contents/Info.plist'
+    binary = bundle / BINARY
+    require(info.resolve() == info and binary.resolve() == binary,
+            f'Refusing linked application files: {bundle}')
+    metadata = plistlib.loads(info.read_bytes())
+    require(metadata.get('CFBundleIdentifier') == IDENTIFIER
+            and metadata.get('CFBundleExecutable') == 'PiIsland'
+            and binary.is_file() and os.access(binary, os.X_OK),
+            f'Expected Pi Island identity and executable: {bundle}')
+
+
+def verify(bundle):
+    check_identity(bundle)
+    for widget in ('orangePi', 'vpn'):
+        manifest = bundle / 'Contents/Resources/IslandWidgets' / widget / 'widget.json'
+        require(manifest.resolve() == manifest and json.loads(manifest.read_bytes()).get('id') == widget,
+                f'Invalid {widget} widget: {bundle}')
+    subprocess.run(['codesign', '--verify', '--deep', '--strict', bundle], check=True)
+
+
+# Ask AppKit for the exact executable, not a process name or the first matching bundle ID.
+# A normal quit lets Pi Island restore display and input state before it exits.
+APPKIT = '''
+ObjC.import('AppKit')
+function run(args) {
+    var apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(args[0]).js
+    for (var app of apps) {
+        if (ObjC.unwrap(app.executableURL.path) !== args[1]) continue
+        if (args[2] === 'quit') app.terminate
+        return app.isFinishedLaunching ? 'ready' : 'starting'
+    }
+    return apps.length ? 'elsewhere' : 'stopped'
+}
+'''
+
+
+def state(action='status'):
+    return subprocess.check_output(['osascript', '-l', 'JavaScript', '-e', APPKIT,
+                                    IDENTIFIER, APP / BINARY, action], text=True).strip()
+
+
+def quit_app():
+    deadline = time.monotonic() + 10
+    status = state('quit')
+    while status not in ('stopped', 'elsewhere'):
+        require(time.monotonic() < deadline, f'Quit {APP} manually and try again.')
+        time.sleep(0.2)
+        status = state()
+
+
+def launch():
+    subprocess.run(['open', '-n', APP], check=True)
+    deadline = time.monotonic() + 15
+    while (status := state()) != 'ready':
+        require(status != 'elsewhere', f'Pi Island launched from a different path than {APP}.')
+        require(time.monotonic() < deadline, f'Did not see {APP / BINARY} finish launching.')
+        time.sleep(0.2)
+    time.sleep(1)
+    require(state() == 'ready', f'{APP} exited during launch.')
+
+
+def install(candidate):
+    older = candidate.parent / 'older.app'
+    installed = os.path.lexists(APP)
+    if installed:
+        check_identity(APP)
+        if os.path.lexists(BACKUP):
+            check_identity(BACKUP)
+    status = state()
+    require(status != 'elsewhere', 'Quit the other copy of Pi Island first.')
+    running = status != 'stopped'
+    if running:
+        require(installed, f'Quit the running copy of {APP} first.')
+        quit_app()
+    try:
+        if installed:
+            if BACKUP.exists():
+                BACKUP.rename(older)
+            APP.rename(BACKUP)
+        candidate.rename(APP)
+        launch()
+    except BaseException:
+        # Restore the on-disk app even if Launch Services cannot answer a quit request.
+        replaced = not candidate.exists() and APP.exists()
+        try:
+            if replaced:
+                quit_app()
+        finally:
+            if replaced:
+                APP.rename(candidate)
+            if installed and not APP.exists():
+                BACKUP.rename(APP)
+            if older.exists():
+                older.rename(BACKUP)
+        if running:
+            launch()
+        raise
+    if installed:
+        print('Previous Pi Island:', BACKUP)
+
+
+def receipt(revision):
+    binary = (APP / BINARY).stat()
+    return f'{revision} {binary.st_dev} {binary.st_ino} {binary.st_ctime_ns}\n'
+
+
+def update():
+    revision = update_source()
+    stamp = STORE / 'installed'
+    if os.path.lexists(APP):
+        check_identity(APP)
+        if stamp.is_file() and stamp.read_text() == receipt(revision):
+            verify(APP)
+            status = state()
+            require(status != 'elsewhere', 'Quit the other copy of Pi Island first.')
+            if status == 'stopped':
+                launch()
+            return
+    require(STAGED.resolve() == STAGED, f'Refusing linked build output: {STAGED}')
+    info = STAGED / 'Contents/Info.plist'
+    previous = info.stat().st_ctime_ns if info.exists() else None
+    subprocess.run(['./build.sh', '--dev'], cwd=ROOT, check=True)
+    require(info.stat().st_ctime_ns != previous, 'Dev build did not refresh the staged bundle.')
+    require(clean_head() == revision, 'Checkout changed during the build.')
+    # Copy and verify before stopping the app. All subsequent renames stay on one volume.
+    with tempfile.TemporaryDirectory(dir=STORE) as work:
+        candidate = Path(work) / APP.name
+        subprocess.run(['ditto', '--noextattr', '--noqtn', STAGED, candidate], check=True)
+        verify(candidate)
+        install(candidate)
+        record = Path(work) / 'installed'
+        record.write_text(receipt(revision))
+        record.replace(stamp)
+
+
+def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    require(subprocess.check_output(['uname', '-s'], text=True).strip() == 'Darwin', 'Run on macOS.')
+    require(STORE.resolve() == STORE, f'Refusing linked installation directory: {STORE}')
+    STORE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (STORE / 'lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        update()
+    print('Pi Island is up to date:', APP)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, plistlib.InvalidFileException) as error:
+        sys.exit(str(error))

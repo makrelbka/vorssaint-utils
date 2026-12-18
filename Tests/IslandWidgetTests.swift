@@ -4,6 +4,7 @@ import Foundation
 
 enum IslandWidgetTests {
     static func run(_ suite: TestSuite) {
+        vpnResults(suite)
         let store = IslandWidgetStore.shared
         let files = FileManager.default
         let folder = store.folder
@@ -56,5 +57,36 @@ enum IslandWidgetTests {
             try store.save(local)
             suite.expect(NotchModule(rawValue: local.id)?.symbol == "globe", "local development URLs register as sections")
         } catch { suite.expect(false, "widget lifecycle: \(error)") }
+    }
+
+    private static func vpnResults(_ suite: TestSuite) {
+        let listing = """
+        Mode: rule
+        Active: PROXY → FAILOVER → PRIMARY → First server
+        1   *P  42 ms   First server
+        2   .   -       Second server
+        3   .   12 ms   Third server
+        """
+        let probes = "2)  18 ms  Second server\n1)  59 ms  First server\n3)  timeout  Third server\n"
+        do {
+            let result = try VPNClient.parse(probes + listing, ping: true)
+            suite.expect(result.servers.map(\.id) == [2, 1, 3] && result.servers.map(\.delay) == [18, 59, nil],
+                         "fresh ping order preserves provider IDs, replacing stale latency even on timeout")
+            suite.expect(result.servers[1].active && result.servers[1].primary && result.servers[1].name == "First server",
+                         "a priority server can also be the active route")
+            let refreshed = try VPNClient.parse(listing.replacingOccurrences(of: "2   .", with: "2   P"), ping: false)
+            let retained = refreshed.retainingProbes(from: result)
+            suite.expect(retained.servers.first?.primary == true && retained.servers.first?.delay == 18,
+                         "refresh updates flags without moving a measured server under the pointer")
+            let changed = probes.replacingOccurrences(of: "Third server", with: "Replaced server")
+            suite.expect((try? VPNClient.parse(changed + listing, ping: true)) == nil,
+                         "never assign ping measurements to a changed subscription")
+            let single = try VPNClient.parse("Mode: direct\nActive: PROXY → DIRECT\n1 . - SERVER", ping: false)
+            suite.expect(!single.hasSubscription && single.mode == "direct" && single.servers[0].delay == nil,
+                         "a single-server profile has no subscription priority or invented latency")
+            for alias in ["-oProxyCommand=bad", "board;exit", "user@host", "board\nhost"] {
+                suite.expect((try? VPNClient(device: .orangePi, alias: alias)) == nil, "SSH requires a single safe alias")
+            }
+        } catch { suite.expect(false, "VPN results: \(error)") }
     }
 }

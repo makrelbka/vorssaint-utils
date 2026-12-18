@@ -22,11 +22,70 @@ read-only. To hide or restore the strip without disabling the graphs, select
 **Settings → Dynamic Island → Content → Orange Pi** and toggle
 **Show CPU and temperature in the closed island**.
 
-**VPN** displays the collector's VPN status, country and one hour
-of latency. It does not change connections. Keep the collector running; the
-separate menu app is not needed.
+**VPN** controls [makrelbka-vpnc](https://github.com/makrelbka/makrelbka-vpnc)
+directly. The collector is only required for the Orange Pi graphs and compact readings.
 
-### Build a widget without rebuilding the app
+## Разработка на Orange Pi и обновление на Mac
+
+Работай в ветке `orange-pi` своего форка. На плате нужен Git с доступом на запись
+в GitHub. Если копии ещё нет, выполни один раз:
+
+```sh
+git clone --branch orange-pi git@github.com:makrelbka/vorssaint-utils.git ~/vorssaint-utils
+```
+
+Перед правками на плате выполни `cd ~/vorssaint-utils && git pull --ff-only`.
+Манифесты лежат в `Resources/IslandWidgets`, клиент в
+`Sources/Vorssaint/Services/Notch/VPNClient.swift`, панель в
+`Sources/Vorssaint/UI/Notch/VPNDashboard.swift`. Для примера, после правки панели:
+
+```sh
+git diff --check
+git add Sources/Vorssaint/UI/Notch/VPNDashboard.swift
+git diff --cached
+git commit -m "Update the VPN panel"
+git push origin orange-pi
+```
+
+На Mac нужен Apple Silicon, Xcode Command Line Tools, Python 3.9+ и чистая копия
+форка. Для первой установки клонируй `https://github.com/makrelbka/vorssaint-utils.git`
+с `--branch orange-pi`. Из каталога этой копии запусти одну команду:
+
+```sh
+./Tools/pi-update
+```
+
+Команда забирает `origin/orange-pi` без слияния расходящихся веток, собирает
+приложение на Mac, проверяет подпись и оба виджета, затем перезапускает
+`~/Applications/Pi Island.app`. Сборка выполняет код из форка с правами пользователя
+Mac. Не отправляй в эту ветку непроверенные изменения, ключи и адреса устройств.
+Для проверки на Mac запусти `./build.sh --test-suite=notch` и
+`python3 Tools/test-pi-update.py`. **About → Check for Source Updates** проверяет
+оригинальный Vorssaint, а не эту ветку.
+
+Если новая версия не запустилась, обновлятор пытается вернуть старое приложение.
+Для ручного отката закрой Pi Island, перемести текущую копию из `~/Applications`
+в другую папку и верни туда `~/Applications/.pi-update.noindex/Pi Island.app`.
+Откат приложения не меняет ветку Git.
+
+## VPN в островке
+
+На каждом устройстве настрой `vpnc` с mihomo. Убедись, что
+`sudo -n /usr/local/bin/vpnc servers` работает без запроса пароля при включённом VPN.
+Для платы сначала проверь обычный вход по SSH с ключом. Открой **Settings →
+Dynamic Island → Content → VPN**. Оставь SSH-алиас пустым для подключения через
+Orange Pi Monitor (`--history-ssh`) или сохрани имя из `~/.ssh/config`.
+
+В островке открой **VPN**, выбери **Этот Mac** или **Orange Pi · SSH**. Команды
+действуют на выбранном устройстве. Включение, выключение и перезапуск требуют
+подтверждения. Изменение маршрута на плате может оборвать SSH.
+
+**Пинг всех серверов** показывает задержки и таймауты. Нажми название для
+немедленного выбора, звезду для приоритета подписки. **С возвратом** включает
+возврат к приоритетному серверу после сбоя. **Авто** выбирает сервер автоматически.
+Режим **Напрямую** обходит VPN.
+
+## Build a widget without rebuilding the app
 
 ```sh
 pi="$HOME/Applications/Pi Island.app/Contents/MacOS/PiIsland"

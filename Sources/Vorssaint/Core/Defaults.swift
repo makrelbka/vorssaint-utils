@@ -879,6 +879,8 @@ enum DefaultsKey {
     static let notchHidesMenuBarIcon = "notchHidesMenuBarIcon" // the island takes the glyph's place while it is on
     static let notchKeepAwakeActivity = "notchKeepAwakeActivity" // a running Keep Awake session in the closed island
     static let notchOrangePiActivity = "notchOrangePiActivity"
+    static let notchVPNDevice = "notchVPNDevice"
+    static let notchVPNHost = "notchVPNHost"
     static let notchScratchpad = "notchScratchpad"
     static let notchHoverExpands = "notchHoverExpands"
     static let notchGesturesEnabled = "notchGesturesEnabled"

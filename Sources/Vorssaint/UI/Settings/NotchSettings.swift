@@ -401,7 +401,7 @@ struct NotchSettings: View {
     }
 
     private func hasOptions(_ module: NotchModule) -> Bool {
-        if module.isWidget { return module == .widget("orangePi") }
+        if module.isWidget { return module == .widget("orangePi") || module == .widget("vpn") }
         return ![.mixer, .system, .tools].contains(module)
     }
 
@@ -552,6 +552,8 @@ struct NotchSettings: View {
                 .toggleStyle(TrailingSwitchToggleStyle())
         case .widget("orangePi"):
             switchRow("cpu", FeatureStrings.notchActivities(l10n.language).orangePiActivity, isOn: $orangePiActivity)
+        case .widget("vpn"):
+            VPNDeviceSettings()
         case .mixer, .system, .tools, .widget:
             EmptyView()
         }
@@ -1078,6 +1080,38 @@ struct NotchSettings: View {
         }
     }
 
+}
+
+private struct VPNDeviceSettings: View {
+    @AppStorage(DefaultsKey.notchVPNDevice) private var device: VPNDevice = VPNClient.hasOrangePi ? .orangePi : .mac
+    @AppStorage(DefaultsKey.notchVPNHost) private var host = ""
+    @State private var draft = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Picker("Управлять VPN на", selection: $device) {
+                Text("Этот Mac").tag(VPNDevice.mac)
+                Text("Orange Pi").tag(VPNDevice.orangePi)
+            }
+            .pickerStyle(.segmented)
+            Text("Orange Pi · SSH").font(.headline)
+            HStack {
+                TextField("SSH-алиас", text: $draft, prompt: Text("Автоматически из Orange Pi Monitor"))
+                Button("Сохранить") { host = draft }
+                    .disabled(draft == host || (!draft.isEmpty && !VPNClient.validAlias(draft)))
+            }
+            if !draft.isEmpty && !VPNClient.validAlias(draft) {
+                Text("Укажите только имя хоста из ~/.ssh/config, без пользователя, порта и команды.")
+                    .foregroundStyle(.orange)
+            } else if draft.isEmpty, let alias = VPNClient.collectorDestination?.last {
+                Text("Используется подключение монитора: \(alias).").foregroundStyle(.secondary)
+            } else {
+                Text("Настройте вход по SSH с ключом и доступ к sudo -n /usr/local/bin/vpnc на плате.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { draft = host }
+    }
 }
 
 extension NotchControlItem: PanelOrderItem {}

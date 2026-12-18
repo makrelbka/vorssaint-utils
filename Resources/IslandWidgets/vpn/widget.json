@@ -2,6 +2,6 @@
   "id": "vpn",
   "title": "VPN",
   "symbol": "shield.lefthalf.filled",
-  "height": 240,
+  "height": 440,
   "provider": "vpn"
 }
