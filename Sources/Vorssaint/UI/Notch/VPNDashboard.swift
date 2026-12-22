@@ -263,7 +263,7 @@ struct VPNDashboard: View {
             .font(.caption)
             ForEach(servers) { server in
                 HStack(spacing: 4) {
-                    Button { model.send(.use(server)) } label: {
+                    Button { model.send(.primary(server)) } label: {
                         HStack(spacing: 8) {
                             Image(systemName: server.active ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(server.active ? Color.mint : .white.opacity(0.4))
@@ -275,8 +275,10 @@ struct VPNDashboard: View {
                         .padding(.horizontal, 8).frame(height: 30)
                         .contentShape(Rectangle())
                     }
-                    .accessibilityAddTraits(server.active ? .isSelected : [])
-                    .help("Выбрать сервер: \(server.name)")
+                    .disabled(!subscription)
+                    .accessibilityAddTraits(server.primary ? .isSelected : [])
+                    .accessibilityValue(server.active ? "Сейчас подключён" : "")
+                    .help(subscription ? "Сделать основным с автовозвратом: \(server.name)" : "Единственный сервер")
                     if subscription {
                         Button { model.send(.primary(server.primary ? nil : server)) } label: {
                             Image(systemName: server.primary ? "star.fill" : "star")

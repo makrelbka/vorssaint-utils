@@ -34,7 +34,7 @@ struct VPNSnapshot: Sendable {
 }
 
 enum VPNAction: Sendable, Equatable {
-    case status, ping, start, stop, restart, primary(VPNServer?), use(VPNServer), auto, failover, mode(String)
+    case status, ping, start, stop, restart, primary(VPNServer?), auto, failover, mode(String)
 }
 
 private struct VPNError: LocalizedError {
@@ -127,8 +127,10 @@ struct VPNClient {
         case .mode(let mode):
             guard ["rule", "global", "direct"].contains(mode) else { throw VPNError("Неизвестный режим.") }
             args = "mode " + mode
-        case .primary(nil): args = "primary off"
-        case .primary(let server?), .use(let server):
+        case .primary(nil):
+            steps.append("\(cli) primary off || exit 1")
+            args = "use auto"
+        case .primary(let server?):
             // Numeric IDs follow the provider order, not the latency-sorted display.
             // Check the name again before using an ID from an earlier snapshot.
             guard server.id > 0, !server.name.contains("\n"), !server.name.contains("\0") else { throw VPNError("Недопустимый сервер.") }
@@ -136,7 +138,11 @@ struct VPNClient {
             steps.append("current=$(\(cli) servers) || exit 1")
             let row = "^ *\(server.id)[[:space:]]+[.*P]+[[:space:]]+(-|[0-9]+ ms)[[:space:]]+"
             steps.append("test \"$(printf '%s\\n' \"$current\" | sed -En 's/\(row)//p' | base64 | tr -d '\\n')\" = '\(name)' || exit 44")
-            args = (action == .use(server) ? "use " : "primary ") + String(server.id)
+            // A config reload can retain a manually pinned PROXY. Only FAILOVER
+            // lets vpnc-guard switch to the backup and return to the primary.
+            let priority = "^ *\(server.id)[[:space:]]+[*]?P[[:space:]]"
+            steps.append("printf '%s\\n' \"$current\" | grep -Eq '\(priority)' || \(cli) primary \(server.id) || exit 1")
+            args = "use failover"
         }
         if !args.isEmpty { steps.append("\(cli) \(args) || exit 1") }
         if ssh == nil {
