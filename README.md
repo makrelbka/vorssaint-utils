@@ -14,6 +14,12 @@ Widgets (plugins) are tracked in this repository under
 a dashboard `url`. Commit and push them to `orange-pi`; the build copies the
 whole directory into `Pi Island.app/Contents/Resources/IslandWidgets`.
 
+Web widgets size the open island to their live content: the injected size
+script reports `document.body.scrollHeight` after layout and on DOM/resize
+changes, and an optional `<meta name="pi-island-width" content="420">` asks the
+island to fit that width (still bounded by the island layout setting). The
+manifest `height` remains the fallback before the page reports.
+
 Open **Settings → About → Pi Island fork → Update**. The button keeps a
 source mirror in `~/Library/Application Support/PiIslandUpdater/source`,
 updates its managed mirror to `origin/orange-pi`, runs `Tools/pi-update`, rebuilds the app

@@ -7,13 +7,20 @@ import WebKit
 struct IslandWidgetView: View {
     let widget: IslandWidget
     let size: CGSize
+    var onSize: ((CGFloat?, CGFloat?) -> Void)?
+
+    init(widget: IslandWidget, size: CGSize, onSize: ((CGFloat?, CGFloat?) -> Void)? = nil) {
+        self.widget = widget
+        self.size = size
+        self.onSize = onSize
+    }
 
     var body: some View {
         Group {
             if widget.isBundled, widget.id == "vpn", widget.provider == "vpn" {
                 VPNDashboard()
             } else if let page = WidgetPage(widget) {
-                WebPanel(page: page, title: widget.title)
+                WebPanel(page: page, title: widget.title, onSize: onSize)
                     .id(page)
                     .id(widget.id) // Separate stores even if two widgets share a URL.
             } else {
@@ -85,10 +92,11 @@ private enum WidgetPage: Hashable {
 private struct WebPanel: View {
     let page: WidgetPage
     let title: String
+    let onSize: ((CGFloat?, CGFloat?) -> Void)?
     @State private var unavailable = false
 
     var body: some View {
-        Dashboard(page: page, unavailable: $unavailable)
+        Dashboard(page: page, unavailable: $unavailable, onSize: onSize)
             .overlay {
                 if unavailable {
                     Label("\(title) unavailable · Retrying…", systemImage: "arrow.clockwise")
@@ -102,13 +110,17 @@ private struct WebPanel: View {
 private struct Dashboard: NSViewRepresentable {
     let page: WidgetPage
     @Binding var unavailable: Bool
+    let onSize: ((CGFloat?, CGFloat?) -> Void)?
 
-    func makeCoordinator() -> Coordinator { Coordinator(page: page, unavailable: $unavailable) }
+    func makeCoordinator() -> Coordinator { Coordinator(page: page, unavailable: $unavailable, onSize: onSize) }
 
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        configuration.userContentController.add(context.coordinator, name: "piIslandSize")
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.sizeScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if case .html = page {
             // WebRTC's ICE traffic is not covered by CSP connect-src.
             configuration.userContentController.addUserScript(WKUserScript(source: """
@@ -131,21 +143,89 @@ private struct Dashboard: NSViewRepresentable {
 
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         coordinator.loading?.cancel()
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "piIslandSize")
         view.navigationDelegate = nil
         view.uiDelegate = nil
         view.stopLoading()
     }
 
-    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private static let sizeScript = """
+    (function() {
+      if (window.__piIslandSizeInstalled) return;
+      window.__piIslandSizeInstalled = true;
+      let pending = false;
+      let lastHeight = -1;
+      let lastWidth = -1;
+      function report() {
+        const body = document.body;
+        if (!body) return;
+        const meta = document.querySelector('meta[name="pi-island-width"]');
+        const metaWidth = meta ? Number(meta.content) : NaN;
+        const width = Number.isFinite(metaWidth) && metaWidth > 0 ? Math.ceil(metaWidth) : -1;
+        const style = getComputedStyle(body);
+        const margin = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+        const height = Math.ceil(Math.max(body.scrollHeight, body.getBoundingClientRect().height) + margin);
+        if (!Number.isFinite(height) || height <= 0) return;
+        if (height === lastHeight && width === lastWidth) return;
+        lastHeight = height;
+        lastWidth = width;
+        window.webkit.messageHandlers.piIslandSize.postMessage({height: height, width: width > 0 ? width : null});
+      }
+      function schedule() {
+        if (pending) return;
+        pending = true;
+        requestAnimationFrame(() => { pending = false; report(); });
+      }
+      window.__piIslandReportSize = schedule;
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', schedule);
+      else schedule();
+      window.addEventListener('load', schedule);
+      window.addEventListener('resize', schedule);
+      if (document.body) {
+        new ResizeObserver(schedule).observe(document.body);
+        new MutationObserver(schedule).observe(document.body, {subtree: true, childList: true, characterData: true, attributes: true});
+      }
+      setTimeout(schedule, 250);
+      setTimeout(schedule, 1000);
+    })();
+    """
+
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         let page: WidgetPage
         let unavailable: Binding<Bool>
+        let onSize: ((CGFloat?, CGFloat?) -> Void)?
         var loading: Task<Void, Never>?
         private var configured = false
+        private var lastHeight: CGFloat?
+        private var lastWidth: CGFloat?
         private static var filters: [String: WKContentRuleList] = [:]
 
-        init(page: WidgetPage, unavailable: Binding<Bool>) {
+        init(page: WidgetPage, unavailable: Binding<Bool>, onSize: ((CGFloat?, CGFloat?) -> Void)? = nil) {
             self.page = page
             self.unavailable = unavailable
+            self.onSize = onSize
+        }
+
+        nonisolated func userContentController(_ userContentController: WKUserContentController,
+                                               didReceive message: WKScriptMessage) {
+            guard message.name == "piIslandSize", let body = message.body as? [String: Any] else { return }
+            let height = (body["height"] as? NSNumber)?.doubleValue
+            let width = (body["width"] as? NSNumber)?.doubleValue
+            Task { @MainActor [weak self] in self?.receive(height: height, width: width) }
+        }
+
+        private func receive(height: Double?, width: Double?) {
+            var changed = false
+            if let height, height.isFinite, height > 0 {
+                let rounded = ceil(CGFloat(height))
+                if lastHeight != rounded { lastHeight = rounded; changed = true }
+            }
+            if let width, width.isFinite, width > 0 {
+                let rounded = ceil(CGFloat(width))
+                if lastWidth != rounded { lastWidth = rounded; changed = true }
+            }
+            guard changed else { return }
+            onSize?(lastHeight, lastWidth)
         }
 
         // Navigation delegates do not see subresource loads. Install these rules before
@@ -235,6 +315,7 @@ private struct Dashboard: NSViewRepresentable {
 
         func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
             unavailable.wrappedValue = false
+            view.evaluateJavaScript("window.__piIslandReportSize && window.__piIslandReportSize()", completionHandler: nil)
         }
 
         func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

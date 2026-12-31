@@ -604,7 +604,10 @@ struct NotchView: View {
             case .scratchpad: NotchScratchpadView(service: service)
             case .agents: NotchAgentsView(size: pageSize)
             case .watch: NotchWatchView(size: pageSize)
-            case .widget(let id): IslandWidgetPage(id: id, size: pageSize)
+            case .widget(let id):
+                IslandWidgetPage(id: id, size: pageSize) { height, width in
+                    service.updateWidgetSize(id: id, height: height, width: width)
+                }
             }
         }
     }

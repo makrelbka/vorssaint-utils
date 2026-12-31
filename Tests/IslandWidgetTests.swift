@@ -4,6 +4,7 @@ import Foundation
 
 enum IslandWidgetTests {
     static func run(_ suite: TestSuite) {
+        autoFitResults(suite)
         vpnResults(suite)
         let store = IslandWidgetStore.shared
         let files = FileManager.default
@@ -57,6 +58,21 @@ enum IslandWidgetTests {
             try store.save(local)
             suite.expect(NotchModule(rawValue: local.id)?.symbol == "globe", "local development URLs register as sections")
         } catch { suite.expect(false, "widget lifecycle: \(error)") }
+    }
+
+    private static func autoFitResults(_ suite: TestSuite) {
+        let geometry = NotchGeometry(screen: CGRect(x: 0, y: 0, width: 1440, height: 900),
+                                     safeAreaTop: 0, cameraWidth: 0, layout: .spacious)
+        let base = geometry.expandedSize(module: .widget("orangePi"))
+        let measured = geometry.expandedSize(module: .widget("orangePi"), widgetHeight: 180)
+        suite.expect(geometry.contentSize(for: measured).height == 180,
+                     "a widget page height replaces the manifest height")
+        suite.expect(measured.height < base.height, "a short widget shrinks the open island")
+        var fitted = geometry
+        fitted.pageContentWidth = 420
+        let fitSize = fitted.expandedSize(module: .widget("orangePi"), widgetHeight: 180)
+        suite.expect(abs(geometry.contentSize(for: fitSize).width - 420) < 0.01,
+                     "a widget preferred width fits the island content width")
     }
 
     private static func vpnResults(_ suite: TestSuite) {

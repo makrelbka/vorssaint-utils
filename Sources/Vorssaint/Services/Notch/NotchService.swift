@@ -177,6 +177,9 @@ final class NotchService: ObservableObject {
     @Published private var captureContentHeight: CGFloat?
     /// Kept after closing, so the next Fan Control detail opens at its size.
     @Published private var fanDetailHeight: CGFloat?
+    /// Content size reported by a live web widget; nil keeps its manifest height/width.
+    @Published private var widgetHeights: [String: CGFloat] = [:]
+    @Published private var widgetWidths: [String: CGFloat] = [:]
     @Published private(set) var power = PowerReading()
     @Published private(set) var orangePiReading: NotchOrangePiReading?
     @Published private var musicDetailVisible = false
@@ -886,6 +889,8 @@ final class NotchService: ObservableObject {
         let controls = NotchSupport.controls()
         let sliders = controls.filter(\.isLevel).count
         let shortcuts = controls.filter { !$0.isLevel && $0 != .music }.count
+        var widgetHeight: CGFloat?
+        if case .widget(let id) = module { widgetHeight = widgetHeights[id] }
         return geometry.expandedSize(module: module, detail: detail, panel: panel, detailHeight: detailHeight,
                                      shortcutCount: shortcuts,
                                      sliderCount: sliders, controlsHaveMusic: controls.contains(.music), musicHasContent: NotchMusicService.shared.playback != nil,
@@ -898,7 +903,8 @@ final class NotchService: ObservableObject {
                                      timerMode: NotchTimerService.shared.session.hasSession
                                         ? NotchTimerService.shared.session.mode : NotchTimerSupport.savedMode(),
                                      agentsHeight: module == .agents && !detail && !panel
-                                        ? agentsContentHeight(width: geometry.contentWidth) : nil)
+                                        ? agentsContentHeight(width: geometry.contentWidth) : nil,
+                                     widgetHeight: widgetHeight)
     }
 
     /// The AI page is as tall as the cards it shows; nil while the logs are
@@ -931,8 +937,12 @@ final class NotchService: ObservableObject {
         // width, and lead their row with their own way back instead of the
         // sections.
         if !showingSections, !showingAppPanel, selectedMetric == nil, !modules.isEmpty {
-            result.pageContentWidth = NotchLayout.naturalContentWidth(selected, controls: homeControls,
-                                                                      within: geometry.contentWidth)
+            if case .widget(let id) = selected, let measuredWidth = widgetWidths[id] {
+                result.pageContentWidth = measuredWidth
+            } else {
+                result.pageContentWidth = NotchLayout.naturalContentWidth(selected, controls: homeControls,
+                                                                          within: geometry.contentWidth)
+            }
         } else {
             result.sectionsButtonInRow = false
         }
@@ -1995,6 +2005,32 @@ final class NotchService: ObservableObject {
         open(.system, metric: metric)
         // A metric opened from its menu bar item closes on Escape, like the popover.
         if toggle { detailHasPage = false }
+    }
+
+    /// A web widget reports its document height (and optional preferred width)
+    /// after layout; the open island follows it instead of keeping a fixed box.
+    func updateWidgetSize(id: String, height: CGFloat?, width: CGFloat?) {
+        var changed = false
+        if let height, height.isFinite, height > 0 {
+            let measured = ceil(height)
+            let clamped = min(max(measured, CGFloat(IslandWidget.heightRange.lowerBound)),
+                              CGFloat(IslandWidget.heightRange.upperBound))
+            if widgetHeights[id] != clamped {
+                widgetHeights[id] = clamped
+                changed = true
+            }
+        }
+        if let width, width.isFinite, width > 0 {
+            let measured = ceil(width)
+            let clamped = min(max(measured, 200), 600)
+            if widgetWidths[id] != clamped {
+                widgetWidths[id] = clamped
+                changed = true
+            }
+        }
+        guard changed, expanded, selected == .widget(id), !showingSections, !showingAppPanel,
+              selectedMetric == nil else { return }
+        refreshPresentation(animated: false)
     }
 
     /// Fan Control is a single card, so its detail fits the card instead of
