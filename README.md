@@ -7,6 +7,21 @@ and ad-hoc signing. It checks upstream on request, never installing official bin
 require new macOS permission grants, and ad-hoc signing cannot authenticate the
 privileged fan-control helper.
 
+## Update Pi Island inside the app
+
+Widgets (plugins) are tracked in this repository under
+`Resources/IslandWidgets/<id>/` with a `widget.json` and either `index.html` or
+a dashboard `url`. Commit and push them to `orange-pi`; the build copies the
+whole directory into `Pi Island.app/Contents/Resources/IslandWidgets`.
+
+Open **Settings → About → Pi Island fork → Update**. The button keeps a
+source mirror in `~/Library/Application Support/PiIslandUpdater/source`,
+updates its managed mirror to `origin/orange-pi`, runs `Tools/pi-update`, rebuilds the app
+with all bundled widgets, and restarts Pi Island. The log is
+`~/Library/Application Support/PiIslandUpdater/update.log`. Updating requires
+Git, Python 3 and Xcode Command Line Tools. The first build that contains this
+button still has to be installed once from a checkout with `./Tools/pi-update`.
+
 ## Add a page to Dynamic Island
 
 Open **Settings → Dynamic Island → Content → Add Widget**. Import a self-contained

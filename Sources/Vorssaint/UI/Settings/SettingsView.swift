@@ -633,6 +633,9 @@ struct AboutSettings: View {
             Section {
                 aboutContent
             }
+            Section("Pi Island fork") {
+                IslandForkUpdateSettings()
+            }
             Section("Upstream source") {
                 IslandUpstreamSettings()
             }
